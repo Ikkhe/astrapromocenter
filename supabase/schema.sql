@@ -26,6 +26,7 @@ create table if not exists public.promos (
   banner_url text,
   is_published boolean not null default false,
   category text,
+  claim_guidelines jsonb not null default '{}'::jsonb,
   created_at timestamptz not null default now(),
   constraint promo_dates_valid check (start_date is null or end_date is null or start_date <= end_date)
 );
@@ -45,6 +46,7 @@ create table if not exists public.sales (
 
 -- Upgrade instalasi yang sudah memakai versi schema sebelumnya.
 alter table public.promos add column if not exists category text;
+alter table public.promos add column if not exists claim_guidelines jsonb not null default '{}'::jsonb;
 alter table public.sales alter column promo_deadline drop not null;
 
 create index if not exists sales_dealer_code_idx on public.sales(dealer_code);

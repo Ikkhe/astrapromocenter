@@ -9,10 +9,54 @@ import { categoryOf, h1Deadline, Sale } from "../../lib/monitoring";
 import { createClient } from "../../utils/supabase/client";
 
 type Profile = { full_name: string; role: string; dealer_code: string | null };
-type PromoGuide = { id: string; promo_code: string; title: string; is_published: boolean; terms: string | null; supporting_documents: string | null };
+type GuideTopic = "purpose" | "period" | "eligible_units" | "deadline" | "required_documents" | "star_procedure";
+type GuideDetails = {
+  purpose?: string;
+  period?: string;
+  eligible_units?: string;
+  deadline?: string;
+  required_documents?: { scp?: string; direct_gift_ahm?: string; direct_gift_non_ahm?: string };
+  star_procedure?: string;
+};
+type PromoGuide = { id: string; promo_code: string; title: string; is_published: boolean; terms: string | null; supporting_documents: string | null; claim_guidelines: GuideDetails | null };
 type ExcelRow = Record<string, unknown>;
 type Section = "alert" | "monitoring" | "terms";
 const categories = ["Claim H+1", "Belum Klaim", "Rejected", "Overdue", "Claim di luar H+1"] as const;
+const guideTopics: { id: GuideTopic; title: string }[] = [
+  { id: "purpose", title: "Tujuan Program" },
+  { id: "period", title: "Periode Program" },
+  { id: "eligible_units", title: "Unit yang Memenuhi Syarat Program" },
+  { id: "deadline", title: "Batas Pengajuan Klaim" },
+  { id: "required_documents", title: "Dokumen untuk Claim SCP & Direct Gift" },
+  { id: "star_procedure", title: "Cara Pengajuan Claim via STAR" },
+];
+const COMMON_CLAIM_DOCUMENTS = [
+  "Faktur unit yang tertera nominal diskon sesuai juklak",
+  "BAST unit",
+  "BAST program sesuai tipe motor dan periode program",
+  "KTP/KK",
+  "PO jika penjualan kredit",
+  "Syarat khusus sesuai ketentuan pada juklak",
+].join("\n");
+const DEFAULT_CLAIM_GUIDELINES: GuideDetails = {
+  purpose: "Meningkatkan Utilisasi dan Efektivitas Program di Area Papua",
+  period: "Ditentukan setiap bulannya.",
+  eligible_units: "• Tipe dan unit yang mengikuti program sesuai dengan instruksi juklak.\n• Pastikan area program.\n• Pastikan periode masa berlaku program.",
+  deadline: "Klaim harus diajukan paling lambat H+1 setelah tanggal BAST.\n\nH+1 dihitung sebagai hari kalender, termasuk Sabtu, Minggu, dan hari libur.",
+  required_documents: { scp: COMMON_CLAIM_DOCUMENTS, direct_gift_ahm: COMMON_CLAIM_DOCUMENTS, direct_gift_non_ahm: COMMON_CLAIM_DOCUMENTS },
+  star_procedure: "1. Masuk/login sebagai Sales Admin.\n2. Upload semua dokumen yang dibutuhkan pada STAR.\n3. Klik Submit.\n4. Kontrol status klaim.",
+};
+
+function withDefaultGuidelines(value: GuideDetails | null): GuideDetails {
+  return {
+    ...DEFAULT_CLAIM_GUIDELINES,
+    ...(value ?? {}),
+    required_documents: {
+      ...DEFAULT_CLAIM_GUIDELINES.required_documents,
+      ...(value?.required_documents ?? {}),
+    },
+  };
+}
 
 function cell(row: ExcelRow, ...keys: string[]) {
   for (const key of keys) {
@@ -40,6 +84,7 @@ export default function Dashboard() {
   const [busy, setBusy] = useState(false);
   const [savingGuide, setSavingGuide] = useState<string | null>(null);
   const [section, setSection] = useState<Section>("alert");
+  const [guideTopic, setGuideTopic] = useState<GuideTopic>("purpose");
   const canImport = profile?.role === "Admin" || profile?.role === "Super Admin";
 
   async function load() {
@@ -49,14 +94,14 @@ export default function Dashboard() {
     const [profileRes, salesRes, promosRes] = await Promise.all([
       supabase.from("profiles").select("full_name,role,dealer_code").eq("id", auth.user.id).maybeSingle(),
       supabase.from("sales").select("id,chassis,dealer_code,promo_code,bast_date,claim_date,claim_result").order("bast_date", { ascending: false }),
-      supabase.from("promos").select("id,promo_code,title,is_published,terms,supporting_documents").order("promo_code"),
+      supabase.from("promos").select("id,promo_code,title,is_published,terms,supporting_documents,claim_guidelines").order("promo_code"),
     ]);
     if (profileRes.error) throw new Error(profileRes.error.message);
     if (salesRes.error) throw new Error(salesRes.error.message);
     if (promosRes.error) throw new Error(promosRes.error.message);
     setProfile(profileRes.data);
     setRows((salesRes.data ?? []) as Sale[]);
-    setGuides((promosRes.data ?? []) as PromoGuide[]);
+    setGuides(((promosRes.data ?? []) as PromoGuide[]).map((guide) => ({ ...guide, claim_guidelines: withDefaultGuidelines(guide.claim_guidelines) })));
     setNote(`${salesRes.data?.length ?? 0} unit penjualan dimuat.`);
   }
 
@@ -71,13 +116,17 @@ export default function Dashboard() {
   const count = (category: string) => data.filter((row) => row.category === category).length;
   const reminders = data.filter((row) => row.category === "Belum Klaim" || row.category === "Overdue");
 
-  function changeGuide(id: string, field: "terms" | "supporting_documents", value: string) {
-    setGuides((current) => current.map((guide) => guide.id === id ? { ...guide, [field]: value } : guide));
+  function changeGuide(id: string, field: Exclude<GuideTopic, "required_documents">, value: string) {
+    setGuides((current) => current.map((guide) => guide.id === id ? { ...guide, claim_guidelines: { ...(guide.claim_guidelines ?? {}), [field]: value } } : guide));
+  }
+
+  function changeGuideDocument(id: string, field: "scp" | "direct_gift_ahm" | "direct_gift_non_ahm", value: string) {
+    setGuides((current) => current.map((guide) => guide.id === id ? { ...guide, claim_guidelines: { ...(guide.claim_guidelines ?? {}), required_documents: { ...(guide.claim_guidelines?.required_documents ?? {}), [field]: value } } } : guide));
   }
 
   async function saveGuide(guide: PromoGuide) {
     setSavingGuide(guide.id);
-    const { error } = await createClient().from("promos").update({ terms: guide.terms?.trim() || null, supporting_documents: guide.supporting_documents?.trim() || null }).eq("id", guide.id);
+    const { error } = await createClient().from("promos").update({ claim_guidelines: guide.claim_guidelines ?? {} }).eq("id", guide.id);
     setSavingGuide(null);
     if (error) { setNote(`Syarat promo ${guide.promo_code} gagal disimpan: ${error.message}`); return; }
     setNote(`Syarat dan ketentuan ${guide.promo_code} tersimpan untuk seluruh pengguna.`);
@@ -147,7 +196,21 @@ export default function Dashboard() {
         {profile?.role === "Dealer" && <section className={`panel p-5 mt-6 ${reminders.some((row) => row.category === "Overdue") ? "border-red-300 bg-red-50" : "border-amber-300 bg-amber-50"}`}><h2 className="font-bold">Pengingat klaim dealer</h2>{reminders.length ? <><p className="text-sm mt-1">Ada {reminders.length} unit yang belum memiliki tanggal klaim. Segera tindak lanjuti melalui proses klaim yang berlaku.</p><div className="flex flex-wrap gap-2 mt-3">{reminders.slice(0, 8).map((row) => <span key={`${row.chassis}-${row.promo_code}`} className="rounded-full bg-white border px-3 py-1 text-xs">{row.chassis} · {row.promo_code} · {row.category}{row.category === "Overdue" ? ` (batas H+1 ${h1Deadline(row.bast_date).toISOString().slice(0, 10)})` : ""}</span>)}{reminders.length > 8 && <span className="text-xs self-center">+{reminders.length - 8} unit lainnya</span>}</div></> : <p className="text-sm mt-1">Tidak ada unit yang perlu diingatkan saat ini.</p>}</section>}
       </>}
 
-      {section === "terms" && <section className="mt-5"><div className="mb-4"><h1 className="text-2xl font-black">Syarat Ketentuan Claim</h1><p className="text-sm text-gray-500 mt-1">Panduan tersimpan di Supabase dan tetap tersedia saat PIC dealer berganti atau masuk dari perangkat lain.</p></div><div className="grid gap-3">{guides.map((guide) => <article key={guide.id} className="panel p-5"><div><p className="text-xs font-bold text-red-700">{guide.promo_code}{!guide.is_published && canImport ? " · Draft" : ""}</p><h2 className="font-bold mt-1">{guide.title}</h2></div>{canImport ? <div className="grid md:grid-cols-2 gap-3 mt-4"><label className="text-sm font-semibold">Syarat dan ketentuan<textarea className="field mt-1 min-h-36" placeholder="Tuliskan dokumen wajib, alur, batas waktu, dan ketentuan klaim..." value={guide.terms ?? ""} onChange={(event) => changeGuide(guide.id, "terms", event.target.value)} /></label><label className="text-sm font-semibold">Tautan atau catatan dokumen pendukung<textarea className="field mt-1 min-h-36" placeholder="Masukkan tautan dokumen atau catatan pendukung" value={guide.supporting_documents ?? ""} onChange={(event) => changeGuide(guide.id, "supporting_documents", event.target.value)} /></label><button type="button" className="btn red justify-self-start" disabled={savingGuide === guide.id} onClick={() => saveGuide(guide)}>{savingGuide === guide.id ? "Menyimpan..." : "Simpan panduan"}</button></div> : <div className="mt-3 grid md:grid-cols-2 gap-4 text-sm"><div><h3 className="font-semibold">Syarat dan ketentuan</h3><p className="mt-1 text-gray-700 whitespace-pre-wrap">{guide.terms || "Panduan belum diisi Admin."}</p></div><div><h3 className="font-semibold">Dokumen pendukung</h3>{guide.supporting_documents && /^https?:\/\//i.test(guide.supporting_documents.trim()) ? <a className="mt-1 inline-block text-red-700 underline break-all" href={guide.supporting_documents.trim()} target="_blank" rel="noreferrer">Buka dokumen pendukung</a> : <p className="mt-1 text-gray-700 whitespace-pre-wrap">{guide.supporting_documents || "Tidak ada dokumen pendukung."}</p>}</div></div>}</article>)}{guides.length === 0 && <div className="panel p-5 text-sm text-gray-500">Belum ada program promo. Admin perlu menambahkan promo beserta ketentuannya di Supabase.</div>}</div></section>}
+      {section === "terms" && <section className="mt-5">
+        <div className="mb-4"><h1 className="text-2xl font-black">Syarat Ketentuan Klaim</h1><p className="text-sm text-gray-500 mt-1">Pilih topik untuk melihat ketentuan setiap program. Isi awal bersumber dari materi SK yang diberikan dan dapat disesuaikan Admin/Super Admin per promo. Daftar dokumen SCP dan Direct Gift mengikuti daftar umum yang disampaikan.</p></div>
+        <div className="mb-5 flex gap-2 overflow-x-auto pb-2">{guideTopics.map((topic) => <button key={topic.id} type="button" onClick={() => setGuideTopic(topic.id)} className={`shrink-0 rounded-lg border px-3 py-2 text-xs font-semibold transition ${guideTopic === topic.id ? "border-red-700 bg-red-700 text-white" : "border-gray-200 bg-white text-gray-700 hover:border-red-300"}`}>{topic.title}</button>)}</div>
+        <div className="grid gap-3">{guides.map((guide) => {
+          const topicValue = guideTopic === "required_documents" ? "" : ((guide.claim_guidelines?.[guideTopic] as string | undefined) ?? "");
+          const documents = guide.claim_guidelines?.required_documents ?? {};
+          const docFields = [{ id: "scp" as const, title: "Dokumen Claim SCP" }, { id: "direct_gift_ahm" as const, title: "Dokumen Direct Gift — Program AHM" }, { id: "direct_gift_non_ahm" as const, title: "Dokumen Direct Gift — Program Non AHM" }];
+          return <article key={guide.id} className="panel p-5">
+            <p className="text-xs font-bold text-red-700">{guide.promo_code}{!guide.is_published && canImport ? " · Draft" : ""}</p><h2 className="font-bold mt-1">{guide.title}</h2><h3 className="mt-4 text-sm font-bold">{guideTopics.find((topic) => topic.id === guideTopic)?.title}</h3>
+            {guideTopic === "required_documents" ? <div className="mt-3 grid gap-3 md:grid-cols-3">{docFields.map((field) => <label key={field.id} className="text-sm font-semibold">{field.title}{canImport ? <textarea className="field mt-1 min-h-32" placeholder="Isi daftar dokumen sesuai SK Program" value={documents[field.id] ?? ""} onChange={(event) => changeGuideDocument(guide.id, field.id, event.target.value)} /> : <p className="mt-1 min-h-20 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 font-normal text-gray-700">{documents[field.id] || "Ketentuan belum diisi Admin."}</p>}</label>)}</div> : canImport ? <textarea className="field mt-2 min-h-32" placeholder={`Isi ${guideTopics.find((topic) => topic.id === guideTopic)?.title.toLowerCase()} sesuai SK Program`} value={topicValue} onChange={(event) => changeGuide(guide.id, guideTopic, event.target.value)} /> : <p className="mt-2 min-h-16 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{topicValue || "Ketentuan belum diisi Admin berdasarkan SK Program."}</p>}
+            {canImport && <button type="button" className="btn red mt-3" disabled={savingGuide === guide.id} onClick={() => saveGuide(guide)}>{savingGuide === guide.id ? "Menyimpan..." : "Simpan ketentuan"}</button>}
+            {(guide.terms || guide.supporting_documents) && <details className="mt-4 border-t pt-3"><summary className="cursor-pointer text-xs font-semibold text-gray-500">Catatan panduan sebelumnya</summary>{guide.terms && <p className="mt-2 whitespace-pre-wrap text-sm text-gray-600">{guide.terms}</p>}{guide.supporting_documents && <p className="mt-2 break-all text-sm text-red-700">{guide.supporting_documents}</p>}</details>}
+          </article>;
+        })}{guides.length === 0 && <div className="panel p-5 text-sm text-gray-500">Belum ada program promo untuk diisi. Tambahkan program promo di Supabase terlebih dahulu.</div>}</div>
+      </section>}
 
       {section === "monitoring" && <section className="panel mt-5 overflow-hidden"><div className="p-4 flex flex-wrap gap-3 justify-between items-center"><div><h1 className="text-xl font-black">Monitoring Claim</h1><p className="text-xs text-gray-500 mt-1">H+1 dihitung satu hari kalender setelah BAST, termasuk Sabtu, Minggu, dan hari libur.</p></div><div className="flex gap-2">{canImport && <label className={`btn border cursor-pointer ${busy ? "opacity-50" : ""}`}>Impor Excel/CSV<input disabled={busy} className="hidden" type="file" accept=".xlsx,.xls,.csv" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importFile(file); event.currentTarget.value = ""; }} /></label>}<button className="btn red" type="button" onClick={exportFile}>Ekspor Excel</button></div></div><div className="px-4 pb-3 flex flex-wrap gap-2"><input className="field max-w-64" placeholder="Cari rangka, dealer, promo" value={query} onChange={(event) => setQuery(event.target.value)} /><select className="field max-w-48" value={filter} onChange={(event) => setFilter(event.target.value)}>{["Semua", ...categories].map((option) => <option key={option}>{option}</option>)}</select></div><div className="overflow-x-auto"><table><thead><tr>{["Nomor rangka", "Dealer", "Promo", "Tanggal BAST", "Tanggal klaim", "Alert claim", "Batas H+1"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{!loading && filtered.length === 0 ? <tr><td colSpan={7}>Tidak ada unit sesuai filter.</td></tr> : filtered.map((row) => <tr key={`${row.chassis}-${row.promo_code}`}><td>{row.chassis}</td><td>{row.dealer_code}</td><td>{row.promo_code}</td><td>{row.bast_date}</td><td>{row.claim_date || "—"}</td><td><span className={row.category === "Overdue" || row.category === "Rejected" ? "font-bold text-red-700" : "font-semibold"}>{row.category}</span></td><td>{h1Deadline(row.bast_date).toISOString().slice(0, 10)}</td></tr>)}</tbody></table></div></section>}
     </main>

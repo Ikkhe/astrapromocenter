@@ -36,6 +36,8 @@ where id = 'UUID_USER_DARI_AUTH_USERS';
 - Kategori monitoring: Claim H+1 (klaim pada atau sebelum tanggal BAST + 1), Belum Klaim, Rejected, Overdue (belum klaim setelah tanggal BAST + 1), dan Claim di luar H+1. Rejected memakai nilai sumber `claim_result`; aplikasi tidak membuat status approval tambahan.
 - Dealer mendapat reminder di dashboard untuk unit tanpa `claim_date` yang masih dalam tenggat atau melewati batas H+1. Reminder muncul otomatis ketika dashboard dibuka dan data dimuat.
 - Syarat dan ketentuan klaim serta dokumen pendukung disimpan pada record promo di Supabase. Admin/Super Admin memperbarui panduan dari dashboard; dealer dapat membacanya untuk promo yang dipublikasikan, termasuk saat PIC atau perangkat berganti.
+- Menu Syarat Ketentuan Klaim menyediakan topik tujuan, periode, unit yang memenuhi syarat, batas pengajuan, daftar dokumen SCP/Direct Gift AHM/Non AHM, dan prosedur STAR. Isinya disimpan per promo pada kolom `claim_guidelines` dan harus merujuk ke SK Program yang berlaku.
+- Isi awal panduan Papua mencakup tujuan peningkatan utilisasi dan efektivitas program, periode bulanan, kriteria unit/area/periode, batas H+1 kalender, daftar dokumen, dan empat langkah pengajuan melalui STAR. Admin/Super Admin perlu menyimpan isian untuk tiap promo agar tersimpan di database.
 - Admin/Super Admin dapat mengimpor Excel/CSV dengan kolom wajib `chassis`, `dealer_code`, `promo_code`, dan `bast_date`. `claim_date` dan `claim_result` mengikuti data sumber dan opsional. Batas H+1 dihitung dari tanggal BAST. Kode promo harus sudah dibuat.
 - Ekspor Excel memuat hasil monitoring sesuai filter dan rekap per dealer.
 
