@@ -25,6 +25,7 @@ create table if not exists public.promos (
   supporting_documents text,
   banner_url text,
   is_published boolean not null default false,
+  category text,
   created_at timestamptz not null default now(),
   constraint promo_dates_valid check (start_date is null or end_date is null or start_date <= end_date)
 );
@@ -37,10 +38,27 @@ create table if not exists public.sales (
   bast_date date not null,
   claim_date date,
   claim_result text,
+  status text not null default 'Pending' check (status in ('Pending','Approved','Rejected')),
+  submitted_by uuid references auth.users(id) on delete set null,
+  reviewed_by uuid references auth.users(id) on delete set null,
+  reviewed_at timestamptz,
   promo_deadline date not null,
   created_at timestamptz not null default now(),
   unique(chassis, promo_code)
 );
+
+-- Upgrade instalasi yang sudah memakai versi schema sebelumnya.
+alter table public.promos add column if not exists category text;
+alter table public.sales add column if not exists status text not null default 'Pending';
+alter table public.sales add column if not exists submitted_by uuid references auth.users(id) on delete set null;
+alter table public.sales add column if not exists reviewed_by uuid references auth.users(id) on delete set null;
+alter table public.sales add column if not exists reviewed_at timestamptz;
+update public.sales set status = case when lower(coalesce(claim_result,'')) = 'approved' then 'Approved' when lower(coalesce(claim_result,'')) in ('rejected','ditolak') then 'Rejected' else 'Pending' end
+where status = 'Pending' and lower(coalesce(claim_result,'')) in ('approved','rejected','ditolak');
+do $$ begin
+  alter table public.sales add constraint sales_status_valid check (status in ('Pending','Approved','Rejected'));
+exception when duplicate_object then null;
+end $$;
 
 create index if not exists sales_dealer_code_idx on public.sales(dealer_code);
 create index if not exists sales_promo_code_idx on public.sales(promo_code);
@@ -100,6 +118,7 @@ drop policy if exists "anon reads published promos" on public.promos;
 drop policy if exists "admins manage promos" on public.promos;
 drop policy if exists "dealer reads own sales" on public.sales;
 drop policy if exists "admins manage sales" on public.sales;
+drop policy if exists "dealers submit own claims" on public.sales;
 
 create policy "profile read self or admins" on public.profiles
 for select to authenticated
@@ -140,5 +159,13 @@ create policy "admins manage sales" on public.sales
 for all to authenticated
 using (public.current_user_role() in ('Admin','Super Admin'))
 with check (public.current_user_role() in ('Admin','Super Admin'));
+
+create policy "dealers submit own claims" on public.sales
+for insert to authenticated
+with check (
+  public.current_user_role() = 'Dealer'
+  and public.current_user_dealer_code() = sales.dealer_code
+  and (sales.submitted_by is null or sales.submitted_by = (select auth.uid()))
+);
 
 -- Jangan menambahkan service_role key ke aplikasi browser.
