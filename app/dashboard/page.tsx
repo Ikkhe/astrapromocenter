@@ -1,8 +1,10 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
+import Image from "next/image";
 import { useRouter } from "next/navigation";
 import * as XLSX from "xlsx";
+import astraLogo from "../Image/Logo Astra Motor.png";
 import { categoryOf, h1Deadline, Sale } from "../../lib/monitoring";
 import { createClient } from "../../utils/supabase/client";
 
@@ -116,19 +118,23 @@ export default function Dashboard() {
   }
 
   async function logout() { await createClient().auth.signOut(); router.replace("/login"); router.refresh(); }
-  const who = profile ? `${profile.full_name || "Pengguna"} · ${profile.role}${profile.dealer_code ? ` · ${profile.dealer_code}` : ""}` : "Memuat profil...";
+  const who = profile ? `${profile.full_name || "Pengguna"}${profile.dealer_code ? ` · ${profile.dealer_code}` : ""}` : "Memuat profil...";
 
   const menu = [
-    { id: "terms" as const, title: "Syarat Ketentuan Klaim", description: "Panduan per program promo" },
-    { id: "monitoring" as const, title: "Monitoring Claim", description: "Data unit dan impor/ekspor" },
-    { id: "alert" as const, title: "Alert Claim", description: "Ringkasan dan pengingat" },
+    { id: "terms" as const, title: "Syarat Ketentuan Klaim" },
+    { id: "monitoring" as const, title: "Monitoring Claim" },
+    { id: "alert" as const, title: "Alert Claim" },
   ];
 
   return <div className="min-h-screen md:flex">
-    <aside className="bg-gradient-to-br from-red-800 via-red-700 to-rose-950 text-white md:min-h-screen md:w-72 md:shrink-0 shadow-xl">
-      <div className="p-5 md:p-6 border-b border-white/15"><a href="/" className="font-black tracking-wide"><span className="text-red-200">ASTRA</span><br />PROMO CENTER</a><p className="mt-3 text-xs text-red-100/80">Sistem monitoring promosi Honda</p></div>
-      <nav aria-label="Menu dashboard" className="flex gap-2 overflow-x-auto p-3 md:block md:space-y-2 md:p-4">{menu.map((item) => <button key={item.id} type="button" onClick={() => setSection(item.id)} aria-current={section === item.id ? "page" : undefined} className={`min-w-52 rounded-xl px-4 py-3 text-left transition md:w-full ${section === item.id ? "bg-white text-red-800 shadow-lg" : "text-white hover:bg-white/10"}`}><span className="block font-bold">{item.title}</span><span className={`mt-1 block text-xs ${section === item.id ? "text-red-600" : "text-red-100/75"}`}>{item.description}</span></button>)}</nav>
-      <div className="hidden md:block px-6 mt-4 text-xs text-red-100/70">Akses: {profile?.role ?? "Memuat..."}</div>
+    <aside className="bg-gradient-to-br from-[#a90f19] via-[#c81722] to-[#650b16] text-white md:min-h-screen md:w-72 md:shrink-0 shadow-xl">
+      <a href="/" className="group block border-b border-white/15 p-5 md:p-6">
+        <div className="flex h-16 w-full items-center justify-center rounded-2xl bg-white px-4 shadow-lg ring-1 ring-white/40">
+          <Image src={astraLogo} alt="Logo Astra Motor" className="h-12 w-auto object-contain" priority />
+        </div>
+        <div className="mt-4"><p className="text-[11px] font-bold uppercase tracking-[0.24em] text-red-100">Astra</p><h1 className="mt-0.5 text-xl font-black tracking-tight">Promo Center</h1><p className="mt-2 text-xs font-medium tracking-wide text-red-100/90">Monitoring Claim Program</p></div>
+      </a>
+      <nav aria-label="Menu dashboard" className="flex gap-2 overflow-x-auto p-3 md:block md:space-y-2 md:p-4">{menu.map((item, index) => <button key={item.id} type="button" onClick={() => setSection(item.id)} aria-current={section === item.id ? "page" : undefined} className={`flex min-w-56 items-center gap-3 rounded-xl px-4 py-3.5 text-left transition md:w-full ${section === item.id ? "bg-white text-red-800 shadow-lg" : "text-white hover:bg-white/10"}`}><span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs font-bold ${section === item.id ? "bg-red-100 text-red-800" : "bg-white/10 text-red-100"}`}>0{index + 1}</span><span className="font-semibold tracking-wide">{item.title}</span></button>)}</nav>
     </aside>
 
     <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">
