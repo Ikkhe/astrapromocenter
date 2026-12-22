@@ -122,19 +122,19 @@ export default function Dashboard() {
 
   const menu = [
     { id: "terms" as const, title: "Syarat Ketentuan Klaim" },
-    { id: "monitoring" as const, title: "Monitoring Claim" },
+    { id: "monitoring" as const, title: "Monitoring Rate Claim" },
     { id: "alert" as const, title: "Alert Claim" },
   ];
 
   return <div className="min-h-screen md:flex">
     <aside className="bg-gradient-to-br from-[#a90f19] via-[#c81722] to-[#650b16] text-white md:min-h-screen md:w-72 md:shrink-0 shadow-xl">
       <a href="/" className="group block border-b border-white/15 p-5 md:p-6">
-        <div className="flex h-16 w-full items-center justify-center rounded-2xl bg-white px-4 shadow-lg ring-1 ring-white/40">
-          <Image src={astraLogo} alt="Logo Astra Motor" className="h-12 w-auto object-contain" priority />
+        <div className="flex h-24 w-full items-center justify-center rounded-2xl bg-white px-5 shadow-lg ring-1 ring-white/40">
+          <Image src={astraLogo} alt="Logo Astra Motor" className="h-20 w-auto max-w-[230px] object-contain" priority />
         </div>
-        <div className="mt-4"><p className="text-[11px] font-bold uppercase tracking-[0.24em] text-red-100">Astra</p><h1 className="mt-0.5 text-xl font-black tracking-tight">Promo Center</h1><p className="mt-2 text-xs font-medium tracking-wide text-red-100/90">Monitoring Claim Program</p></div>
+        <div className="mt-4"><p className="text-[10px] font-bold uppercase tracking-[0.3em] text-red-100">Astra</p><h1 className="mt-0.5 text-2xl font-black leading-tight tracking-tight">Promo Claim</h1><p className="mt-2 text-xs font-medium tracking-wide text-red-100/90">Monitoring Claim Program</p></div>
       </a>
-      <nav aria-label="Menu dashboard" className="flex gap-2 overflow-x-auto p-3 md:block md:space-y-2 md:p-4">{menu.map((item, index) => <button key={item.id} type="button" onClick={() => setSection(item.id)} aria-current={section === item.id ? "page" : undefined} className={`flex min-w-56 items-center gap-3 rounded-xl px-4 py-3.5 text-left transition md:w-full ${section === item.id ? "bg-white text-red-800 shadow-lg" : "text-white hover:bg-white/10"}`}><span className={`grid h-8 w-8 shrink-0 place-items-center rounded-lg text-xs font-bold ${section === item.id ? "bg-red-100 text-red-800" : "bg-white/10 text-red-100"}`}>0{index + 1}</span><span className="font-semibold tracking-wide">{item.title}</span></button>)}</nav>
+      <nav aria-label="Menu dashboard" className="flex gap-2 overflow-x-auto p-3 md:block md:space-y-2 md:p-4">{menu.map((item) => <button key={item.id} type="button" onClick={() => setSection(item.id)} aria-current={section === item.id ? "page" : undefined} className={`flex min-w-52 items-center justify-between gap-3 rounded-xl px-4 py-3 text-left transition md:w-full ${section === item.id ? "bg-white text-red-800 shadow-lg" : "text-white hover:bg-white/10"}`}><span className="text-sm font-semibold tracking-wide">{item.title}</span><span aria-hidden="true" className={`text-lg leading-none ${section === item.id ? "text-red-700" : "text-red-100/75"}`}>›</span></button>)}</nav>
     </aside>
 
     <main className="min-w-0 flex-1 p-4 sm:p-6 lg:p-8">

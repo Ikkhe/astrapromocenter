@@ -56,19 +56,29 @@ export default async function Home() {
   return (
     <main>
       <header className="bg-white border-b">
-        <div className="max-w-6xl mx-auto p-5 flex justify-between">
-          <div className="flex items-center gap-3">
-            <Image src={astraLogo} alt="Logo Astra Motor" className="h-10 w-auto" priority />
-            <b><span className="text-red-600">ASTRA</span> PROMO CENTER</b>
+        <div className="max-w-6xl mx-auto px-5 py-3 flex items-center justify-between gap-4">
+          <div className="flex min-h-14 items-center gap-4">
+            <Image src={astraLogo} alt="Logo Astra Motor" className="h-14 w-auto max-w-[190px] object-contain" priority />
+            <b className="border-l border-gray-200 pl-4 text-sm sm:text-base"><span className="text-red-600">ASTRA</span> PROMO CENTER</b>
           </div>
           <Link className="btn red" href="/login">Login</Link>
         </div>
       </header>
-      <section className="bg-[#20242a] text-white">
-        <div className="max-w-6xl mx-auto px-6 py-16">
+      <section className="relative isolate overflow-hidden bg-[#20242a] text-white">
+        <svg aria-hidden="true" className="pointer-events-none absolute inset-0 h-full w-full opacity-[0.18]" viewBox="0 0 960 260" preserveAspectRatio="xMidYMid slice">
+          <defs>
+            <pattern id="papua-weave" width="96" height="72" patternUnits="userSpaceOnUse">
+              <path d="M0 36 24 12 48 36 72 12 96 36M0 60 24 36 48 60 72 36 96 60M24 12v24m48-24v24M24 36v24m48-24v24" fill="none" stroke="#d7a45c" strokeWidth="2" />
+              <path d="M12 48h24m24 0h24" stroke="#d7a45c" strokeWidth="2" />
+              <circle cx="24" cy="12" r="3" fill="#d7a45c" /><circle cx="72" cy="12" r="3" fill="#d7a45c" />
+            </pattern>
+          </defs>
+          <rect width="960" height="260" fill="url(#papua-weave)" />
+        </svg>
+        <div className="relative max-w-6xl mx-auto px-6 py-16">
           <p className="text-red-400 font-bold">DEALER INFORMATION PORTAL</p>
           <h1 className="text-4xl font-black mt-3">Astra Promo Center</h1>
-          <p className="text-gray-300 mt-4">Periode promo, nominal benefit, ketentuan, dan dokumen pendukung.</p>
+          <p className="text-gray-200 mt-4 text-lg font-semibold">Mau Tau Program Honda Cari Disini</p>
         </div>
       </section>
       <section className="max-w-6xl mx-auto p-6">
