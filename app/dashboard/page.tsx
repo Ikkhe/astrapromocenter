@@ -119,9 +119,9 @@ export default function Dashboard() {
   const who = profile ? `${profile.full_name || "Pengguna"} · ${profile.role}${profile.dealer_code ? ` · ${profile.dealer_code}` : ""}` : "Memuat profil...";
 
   const menu = [
-    { id: "alert" as const, title: "Alert Claim", description: "Ringkasan dan pengingat" },
+    { id: "terms" as const, title: "Syarat Ketentuan Klaim", description: "Panduan per program promo" },
     { id: "monitoring" as const, title: "Monitoring Claim", description: "Data unit dan impor/ekspor" },
-    { id: "terms" as const, title: "Syarat Ketentuan Claim", description: "Panduan per program promo" },
+    { id: "alert" as const, title: "Alert Claim", description: "Ringkasan dan pengingat" },
   ];
 
   return <div className="min-h-screen md:flex">
