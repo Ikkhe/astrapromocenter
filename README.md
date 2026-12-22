@@ -1,13 +1,13 @@
 # AstraPromoCenter — starter integrasi Supabase
 
-Portal internal untuk informasi program promosi Honda, pengajuan dan approval klaim, serta monitoring realisasi. Aplikasi menggunakan Next.js 15 App Router dan Supabase Auth/Postgres.
+Portal internal untuk informasi program promosi Honda dan monitoring realisasi klaim. Aplikasi menggunakan Next.js 15 App Router dan Supabase Auth/Postgres.
 
 ## Persiapan lokal
 1. Install Node.js LTS.
 2. Jalankan `npm install`.
 3. Salin `.env.example` menjadi `.env.local`.
 4. Isi `NEXT_PUBLIC_SUPABASE_URL` dan `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` dari Supabase > Connect.
-5. Jalankan seluruh isi `supabase/schema.sql` melalui Supabase Dashboard > SQL Editor > New query > Run. Skrip dapat dijalankan ulang untuk menambahkan kolom klaim dan memperbarui kebijakan akses.
+5. Jalankan seluruh isi `supabase/schema.sql` melalui Supabase Dashboard > SQL Editor > New query > Run. Skrip dapat dijalankan ulang untuk memperbarui kebijakan akses.
 6. Jalankan `npm run dev`.
 
 ## Login dan akun
@@ -30,10 +30,13 @@ where id = 'UUID_USER_DARI_AUTH_USERS';
 - Dealer: membaca promo yang dipublikasikan dan transaksi yang dealer_code-nya sama dengan kode pada profilnya.
 - RLS aktif pada ketiga tabel. Uji kebijakan dengan akun uji sebelum memakai data operasional.
 
-## Status fitur
-Admin/Super Admin dapat membuat program promo dan mengubah status publikasi dari dashboard. Dealer mengajukan klaim menggunakan kode dealer pada profilnya. Admin/Super Admin menyetujui atau menolak klaim; keputusan dan waktu pemeriksaan tersimpan. Dashboard merangkum status klaim, keterlambatan, kategori H+1, dan realisasi program.
-
-Admin/Super Admin dapat mengimpor Excel/CSV dengan kolom wajib `chassis`, `dealer_code`, `promo_code`, `bast_date`, dan `promo_deadline`. Kolom `claim_date`, `claim_result`, dan `status` opsional. Kode promo harus sudah dibuat. Ekspor Excel memuat daftar klaim, rekap dealer, dan rekap promo. Sebelum memakai data operasional, tinjau kebijakan akses dengan akun uji dan persetujuan perusahaan.
+## Alert Claim
+- Dashboard membaca data unit dari tabel `sales`. H+1 dihitung dari tanggal BAST ditambah satu hari kalender, termasuk akhir pekan dan hari libur.
+- Kategori monitoring: Claim H+1 (klaim pada atau sebelum tanggal BAST + 1), Belum Klaim, Rejected, Overdue (belum klaim setelah tanggal BAST + 1), dan Claim di luar H+1. Rejected memakai nilai sumber `claim_result`; aplikasi tidak membuat status approval tambahan.
+- Dealer mendapat reminder di dashboard untuk unit tanpa `claim_date` yang masih dalam tenggat atau melewati batas H+1. Reminder muncul otomatis ketika dashboard dibuka dan data dimuat.
+- Syarat dan ketentuan klaim serta dokumen pendukung disimpan pada record promo di Supabase. Admin/Super Admin memperbarui panduan dari dashboard; dealer dapat membacanya untuk promo yang dipublikasikan, termasuk saat PIC atau perangkat berganti.
+- Admin/Super Admin dapat mengimpor Excel/CSV dengan kolom wajib `chassis`, `dealer_code`, `promo_code`, dan `bast_date`. `claim_date` dan `claim_result` mengikuti data sumber dan opsional. Batas H+1 dihitung dari tanggal BAST. Kode promo harus sudah dibuat.
+- Ekspor Excel memuat hasil monitoring sesuai filter dan rekap per dealer.
 
 Setelah mengubah `supabase/schema.sql`, jalankan ulang seluruh berkas di SQL Editor supaya struktur tabel dan policy sesuai versi aplikasi.
 
