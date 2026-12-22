@@ -96,6 +96,7 @@ $$;
 drop policy if exists "profile read self or admins" on public.profiles;
 drop policy if exists "admin update profiles" on public.profiles;
 drop policy if exists "published promos visible" on public.promos;
+drop policy if exists "anon reads published promos" on public.promos;
 drop policy if exists "admins manage promos" on public.promos;
 drop policy if exists "dealer reads own sales" on public.sales;
 drop policy if exists "admins manage sales" on public.sales;
@@ -118,6 +119,10 @@ using (
   is_published = true
   or public.current_user_role() in ('Admin','Super Admin')
 );
+
+create policy "anon reads published promos" on public.promos
+for select to anon
+using (is_published = true);
 
 create policy "admins manage promos" on public.promos
 for all to authenticated

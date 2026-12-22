@@ -31,7 +31,9 @@ where id = 'UUID_USER_DARI_AUTH_USERS';
 - RLS aktif pada ketiga tabel. Uji kebijakan dengan akun uji sebelum memakai data operasional.
 
 ## Status fitur
-Dashboard monitoring masih menggunakan data contoh dan impor lokal; belum membaca/menyimpan transaksi ke database. CRUD promo, impor transaksi ke database, manajemen akun dari aplikasi, audit log, dan pengujian keamanan produksi masih perlu dikembangkan. Jangan unggah nomor rangka atau data pelanggan nyata sebelum persetujuan dan pemeriksaan keamanan perusahaan.
+Beranda membaca promo dengan `is_published = true`. Dashboard membaca transaksi dari tabel `sales` sesuai RLS. Admin dan Super Admin dapat mengimpor Excel/CSV ke `sales` (upsert `chassis` + `promo_code`; kode promo harus sudah ada). CRUD promo dari aplikasi, manajemen akun, audit log, dan pengujian keamanan produksi masih perlu dikembangkan. Jangan unggah nomor rangka atau data pelanggan nyata sebelum persetujuan dan pemeriksaan keamanan perusahaan.
+
+Setelah mengubah `supabase/schema.sql`, jalankan ulang berkas itu di SQL Editor supaya policy baca anon untuk promo terbit aktif.
 
 ## Deployment
 Push kode ke GitHub, import repository ke Vercel, lalu isi environment variables yang sama. Tambahkan domain `astrapromocenter.my.id` di Vercel dan salin record DNS yang Vercel tampilkan ke pengelola DNS Mydomainesia. Jangan menebak record DNS.
