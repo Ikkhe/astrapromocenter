@@ -31,6 +31,7 @@ where id = 'UUID_USER_DARI_AUTH_USERS';
 - RLS aktif pada ketiga tabel. Uji kebijakan dengan akun uji sebelum memakai data operasional.
 
 ## Alert Claim
+- Dashboard memiliki sidebar untuk Alert Claim, Monitoring Claim, dan Syarat Ketentuan Claim. Admin/Super Admin memperbarui data melalui impor monitoring dan editor panduan; Alert Claim dihitung otomatis dari data yang sudah dimuat.
 - Dashboard membaca data unit dari tabel `sales`. H+1 dihitung dari tanggal BAST ditambah satu hari kalender, termasuk akhir pekan dan hari libur.
 - Kategori monitoring: Claim H+1 (klaim pada atau sebelum tanggal BAST + 1), Belum Klaim, Rejected, Overdue (belum klaim setelah tanggal BAST + 1), dan Claim di luar H+1. Rejected memakai nilai sumber `claim_result`; aplikasi tidak membuat status approval tambahan.
 - Dealer mendapat reminder di dashboard untuk unit tanpa `claim_date` yang masih dalam tenggat atau melewati batas H+1. Reminder muncul otomatis ketika dashboard dibuka dan data dimuat.
