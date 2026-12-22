@@ -62,7 +62,7 @@ export default async function Home() {
       <section className="bg-[#20242a] text-white">
         <div className="max-w-6xl mx-auto px-6 py-16">
           <p className="text-red-400 font-bold">DEALER INFORMATION PORTAL</p>
-          <h1 className="text-4xl font-black mt-3">Informasi promo Honda dalam satu portal.</h1>
+          <h1 className="text-4xl font-black mt-3">Informasi terkini promo Honda dalam satu portal.</h1>
           <p className="text-gray-300 mt-4">Periode promo, nominal benefit, ketentuan, dan dokumen pendukung.</p>
         </div>
       </section>
