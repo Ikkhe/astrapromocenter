@@ -33,12 +33,12 @@ const guideTopics: { id: GuideTopic; title: string }[] = [
   { id: "star_procedure", title: "Cara Pengajuan Claim via STAR" },
 ];
 const COMMON_CLAIM_DOCUMENTS = [
-  "Faktur unit yang tertera nominal diskon sesuai juklak",
-  "BAST unit",
-  "BAST program sesuai tipe motor dan periode program",
-  "KTP/KK",
-  "PO jika penjualan kredit",
-  "Syarat khusus sesuai ketentuan pada juklak",
+  "1. Faktur unit yang tertera nominal diskon sesuai juklak",
+  "2. BAST unit",
+  "3. BAST program sesuai tipe motor dan periode program",
+  "4. KTP/KK",
+  "5. PO jika penjualan kredit",
+  "6. Syarat khusus sesuai ketentuan pada juklak",
 ].join("\n");
 const DEFAULT_CLAIM_GUIDELINES: GuideDetails = {
   purpose: "Meningkatkan Utilisasi dan Efektivitas Program di Area Papua",
@@ -49,13 +49,23 @@ const DEFAULT_CLAIM_GUIDELINES: GuideDetails = {
   star_procedure: "1. Masuk/login sebagai Sales Admin.\n2. Upload semua dokumen yang dibutuhkan pada STAR.\n3. Klik Submit.\n4. Kontrol status klaim.",
 };
 
+function numberDocuments(value: string | undefined) {
+  if (!value?.trim()) return value ?? "";
+  return value.split(/\r?\n/).map((line) => line.trim()).filter(Boolean).map((line, index) => {
+    const item = line.replace(/^[-•]\s*/, "");
+    return /^\d+[.)]\s/.test(item) ? item : `${index + 1}. ${item}`;
+  }).join("\n");
+}
+
 function withDefaultGuidelines(value: GuideDetails | null): GuideDetails {
+  const documents = { ...DEFAULT_CLAIM_GUIDELINES.required_documents, ...(value?.required_documents ?? {}) };
   return {
     ...DEFAULT_CLAIM_GUIDELINES,
     ...(value ?? {}),
     required_documents: {
-      ...DEFAULT_CLAIM_GUIDELINES.required_documents,
-      ...(value?.required_documents ?? {}),
+      scp: numberDocuments(documents.scp),
+      direct_gift_ahm: numberDocuments(documents.direct_gift_ahm),
+      direct_gift_non_ahm: numberDocuments(documents.direct_gift_non_ahm),
     },
   };
 }
@@ -275,11 +285,11 @@ export default function Dashboard() {
           const docFields = [{ id: "scp" as const, title: "Dokumen Claim SCP" }, { id: "direct_gift_ahm" as const, title: "Dokumen Direct Gift — Program AHM" }, { id: "direct_gift_non_ahm" as const, title: "Dokumen Direct Gift — Program Non AHM" }];
           return <article key={guide.id} className="panel p-5">
             <p className="text-xs font-bold text-red-700">{guide.promo_code}{!guide.is_published && canImport ? " · Draft" : ""}</p><h2 className="font-bold mt-1">{guide.title}</h2><h3 className="mt-4 text-sm font-bold">{guideTopics.find((topic) => topic.id === guideTopic)?.title}</h3>
-            {guideTopic === "required_documents" ? <div className="mt-3 grid gap-3 md:grid-cols-3">{docFields.map((field) => <label key={field.id} className="text-sm font-semibold">{field.title}{canImport ? <textarea className="field mt-1 min-h-32" placeholder="Isi daftar dokumen sesuai SK Program" value={documents[field.id] ?? ""} onChange={(event) => changeGuideDocument(guide.id, field.id, event.target.value)} /> : <p className="mt-1 min-h-20 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 font-normal text-gray-700">{documents[field.id] || "Ketentuan belum diisi Admin."}</p>}</label>)}</div> : canImport ? <textarea className="field mt-2 min-h-32" placeholder={`Isi ${guideTopics.find((topic) => topic.id === guideTopic)?.title.toLowerCase()} sesuai SK Program`} value={topicValue} onChange={(event) => changeGuide(guide.id, guideTopic, event.target.value)} /> : <p className="mt-2 min-h-16 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{topicValue || "Ketentuan belum diisi Admin berdasarkan SK Program."}</p>}
+            {guideTopic === "required_documents" ? <div className="mt-3 grid gap-3 md:grid-cols-3">{docFields.map((field) => <label key={field.id} className="text-sm font-semibold">{field.title}{canImport ? <textarea className="field mt-1 min-h-32 text-sm" placeholder="Isi daftar dokumen sesuai SK Program" value={documents[field.id] ?? ""} onChange={(event) => changeGuideDocument(guide.id, field.id, event.target.value)} /> : <p className="mt-1 min-h-20 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-xs font-normal leading-relaxed text-gray-700">{documents[field.id] || "Ketentuan belum diisi Admin."}</p>}</label>)}</div> : canImport ? <textarea className="field mt-2 min-h-32 text-sm" placeholder={`Isi ${guideTopics.find((topic) => topic.id === guideTopic)?.title.toLowerCase()} sesuai SK Program`} value={topicValue} onChange={(event) => changeGuide(guide.id, guideTopic, event.target.value)} /> : <p className="mt-2 min-h-16 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{topicValue || "Ketentuan belum diisi Admin berdasarkan SK Program."}</p>}
             {canImport && <button type="button" className="btn red mt-3" disabled={savingGuide === guide.id} onClick={() => saveGuide(guide)}>{savingGuide === guide.id ? "Menyimpan..." : "Simpan ketentuan"}</button>}
             {(guide.terms || guide.supporting_documents) && <details className="mt-4 border-t pt-3"><summary className="cursor-pointer text-xs font-semibold text-gray-500">Catatan panduan sebelumnya</summary>{guide.terms && <p className="mt-2 whitespace-pre-wrap text-sm text-gray-600">{guide.terms}</p>}{guide.supporting_documents && <p className="mt-2 break-all text-sm text-red-700">{guide.supporting_documents}</p>}</details>}
           </article>;
-        })}{guides.length === 0 && <article className="panel p-5"><p className="text-xs font-bold text-red-700">PANDUAN UMUM AREA PAPUA</p><h2 className="mt-1 font-bold">Ketentuan Program Promosi</h2><h3 className="mt-4 text-sm font-bold">{guideTopics.find((topic) => topic.id === guideTopic)?.title}</h3>{guideTopic === "required_documents" ? <div className="mt-3 grid gap-3 md:grid-cols-3">{[{ title: "Dokumen Claim SCP", value: COMMON_CLAIM_DOCUMENTS }, { title: "Dokumen Direct Gift — Program AHM", value: COMMON_CLAIM_DOCUMENTS }, { title: "Dokumen Direct Gift — Program Non AHM", value: COMMON_CLAIM_DOCUMENTS }].map((item) => <div key={item.title} className="rounded-lg bg-gray-50 p-3"><h4 className="text-sm font-semibold">{item.title}</h4><p className="mt-2 whitespace-pre-wrap text-sm text-gray-700">{item.value}</p></div>)}</div> : <p className="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{DEFAULT_CLAIM_GUIDELINES[guideTopic] as string}</p>}<p className="mt-4 text-xs text-gray-500">Untuk mengelola panduan khusus per program, tambahkan promo terlebih dahulu pada tabel promos di Supabase.</p></article>}</div>
+        })}{guides.length === 0 && <article className="panel p-5"><p className="text-xs font-bold text-red-700">PANDUAN UMUM AREA PAPUA</p><h2 className="mt-1 font-bold">Ketentuan Program Promosi</h2><h3 className="mt-4 text-sm font-bold">{guideTopics.find((topic) => topic.id === guideTopic)?.title}</h3>{guideTopic === "required_documents" ? <div className="mt-3 grid gap-3 md:grid-cols-3">{[{ title: "Dokumen Claim SCP", value: COMMON_CLAIM_DOCUMENTS }, { title: "Dokumen Direct Gift — Program AHM", value: COMMON_CLAIM_DOCUMENTS }, { title: "Dokumen Direct Gift — Program Non AHM", value: COMMON_CLAIM_DOCUMENTS }].map((item) => <div key={item.title} className="rounded-lg bg-gray-50 p-3"><h4 className="text-sm font-semibold">{item.title}</h4><p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-gray-700">{item.value}</p></div>)}</div> : <p className="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{DEFAULT_CLAIM_GUIDELINES[guideTopic] as string}</p>}<p className="mt-4 text-xs text-gray-500">Untuk mengelola panduan khusus per program, tambahkan promo terlebih dahulu pada tabel promos di Supabase.</p></article>}</div>
       </section>}
 
       {section === "monitoring" && <section className="panel mt-5 overflow-hidden"><div className="p-4 flex flex-wrap gap-3 justify-between items-center"><div><h1 className="text-xl font-black">Monitoring Rate Claim</h1><p className="text-xs text-gray-500 mt-1">H+1/H+5 dihitung berdasarkan hari kalender dari tanggal BAST.</p></div><div className="flex gap-2">{canImport && <label className={`btn border cursor-pointer ${busy ? "opacity-50" : ""}`}>Impor Excel/CSV<input disabled={busy} className="hidden" type="file" accept=".xlsx,.xls,.csv" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importFile(file); event.currentTarget.value = ""; }} /></label>}<button className="btn red" type="button" onClick={exportFile}>Ekspor Excel</button></div></div><div className="px-4 pb-3 flex flex-wrap gap-2"><input className="field max-w-64" placeholder="Cari dealer, customer, mesin, program" value={query} onChange={(event) => setQuery(event.target.value)} /><select className="field max-w-48" value={filter} onChange={(event) => setFilter(event.target.value)}>{["Semua", ...categories].map((option) => <option key={option}>{option}</option>)}</select></div><div className="overflow-x-auto"><table><thead><tr>{["Nama Dealer", "Tanggal Billing", "Nama Customer", "Tipe Motor", "No Mesin", "Info Program", "Tanggal BAST", "Tanggal Klaim"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{!loading && filtered.length === 0 ? <tr><td colSpan={8}>Tidak ada unit sesuai filter.</td></tr> : filtered.map((row) => <tr key={`${row.chassis}-${row.promo_code}`}><td>{row.dealer_name || row.dealer_code}</td><td>{row.billing_date || "—"}</td><td>{row.customer_name || "—"}</td><td>{row.motorcycle_type || "—"}</td><td>{row.engine_no || row.chassis}</td><td>{programLabel(row)}</td><td>{row.bast_date}</td><td>{row.claim_date || "—"}</td></tr>)}</tbody></table></div></section>}
