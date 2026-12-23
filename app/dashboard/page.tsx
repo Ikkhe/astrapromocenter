@@ -198,6 +198,7 @@ export default function Dashboard() {
         const engineNo = cell(row, "engine_no", "no_mesin", "nomor_mesin");
         const chassis = cell(row, "chassis", "nomor_rangka", "no_rangka") || engineNo;
         const programInfo = cell(row, "program_info", "info_program", "nama_program");
+        const promoCode = cell(row, "promo_code", "kode_promo") || (programInfo && programInfo !== "-" ? programInfo : "");
         return {
           chassis,
           engine_no: engineNo || null,
@@ -206,7 +207,7 @@ export default function Dashboard() {
           billing_date: cell(row, "billing_date", "tanggal_billing") || null,
           customer_name: cell(row, "customer_name", "nama_customer", "nama_konsumen") || null,
           motorcycle_type: cell(row, "motorcycle_type", "tipe_motor", "tipe_mobil") || null,
-          promo_code: cell(row, "promo_code", "kode_promo"),
+          promo_code: promoCode,
           program_info: programInfo && programInfo !== "-" ? programInfo : null,
           bast_date: cell(row, "bast_date", "tanggal_bast", "tgl_bstk"),
           claim_date: cell(row, "claim_date", "tanggal_klaim") || null,
@@ -214,19 +215,23 @@ export default function Dashboard() {
         };
       });
       const validRows = parsed.filter((row) => row.chassis && row.engine_no && row.dealer_code && row.dealer_name && row.billing_date && row.customer_name && row.motorcycle_type && row.promo_code && row.bast_date);
-      if (!validRows.length) throw new Error("Tidak ada baris lengkap. Pastikan SSU memiliki Nama Dealer, Kode Dealer, Tanggal Billing, Nama Customer, Tipe Motor, No Mesin, Kode Promo, dan Tgl BSTK.");
+      if (!validRows.length) throw new Error("Tidak ada baris lengkap. Pastikan SSU memiliki Nama Dealer, Kode Dealer, Tanggal Billing, Nama Customer, Tipe Motor, No Mesin, Info Program/Kode Promo, dan Tgl BSTK.");
       const validPromoCodes = new Set(guides.map((guide) => guide.promo_code));
       const missingPromoCodes = [...new Set(validRows.map((row) => row.promo_code).filter((code) => !validPromoCodes.has(code)))];
-      if (missingPromoCodes.length) throw new Error(`Kode promo belum tersedia di menu promo Supabase: ${missingPromoCodes.slice(0, 5).join(", ")}${missingPromoCodes.length > 5 ? " ..." : ""}`);
-      setNote(`Mengimpor ${validRows.length} unit penjualan SSU...`);
       const supabase = createClient();
+      if (missingPromoCodes.length) {
+        setNote(`Menyiapkan ${missingPromoCodes.length} promo draft dari Info Program...`);
+        const { error } = await supabase.from("promos").upsert(missingPromoCodes.map((code) => ({ promo_code: code, title: code, is_published: false })), { onConflict: "promo_code", ignoreDuplicates: true });
+        if (error) throw new Error(`Promo draft gagal dibuat: ${error.message}`);
+      }
+      setNote(`Mengimpor ${validRows.length} unit penjualan SSU...`);
       for (let start = 0; start < validRows.length; start += 500) {
         const batch = validRows.slice(start, start + 500);
         const { error } = await supabase.from("sales").upsert(batch, { onConflict: "chassis,promo_code" });
         if (error) throw new Error(`Impor berhenti setelah ${start} baris: ${error.message}`);
       }
       const skipped = parsed.length - validRows.length;
-      await load(); setNote(`${validRows.length} unit berhasil diimpor${skipped ? `; ${skipped} baris kosong/tidak lengkap dilewati` : ""}. Klaim tetap kosong sampai data klaim diperbarui.`);
+      await load(); setNote(`${validRows.length} unit berhasil diimpor${missingPromoCodes.length ? `; ${missingPromoCodes.length} promo baru dibuat sebagai draft` : ""}${skipped ? `; ${skipped} baris kosong/tidak lengkap dilewati` : ""}. Tanggal dan hasil klaim tetap kosong sampai data klaim diperbarui.`);
     } catch (error) { setNote(`Impor gagal: ${error instanceof Error ? error.message : "berkas tidak terbaca."}`); }
     finally { setBusy(false); }
   }
@@ -302,7 +307,7 @@ export default function Dashboard() {
         })}{guides.length === 0 && <article className="panel p-5"><p className="text-xs font-bold text-red-700">PANDUAN UMUM AREA PAPUA</p><h2 className="mt-1 font-bold">Ketentuan Program Promosi</h2><h3 className="mt-4 text-sm font-bold">{guideTopics.find((topic) => topic.id === guideTopic)?.title}</h3>{guideTopic === "required_documents" ? <div className="mt-3 grid gap-3 md:grid-cols-3">{[{ title: "Dokumen Claim SCP", value: COMMON_CLAIM_DOCUMENTS }, { title: "Dokumen Direct Gift — Program AHM", value: COMMON_CLAIM_DOCUMENTS }, { title: "Dokumen Direct Gift — Program Non AHM", value: COMMON_CLAIM_DOCUMENTS }].map((item) => <div key={item.title} className="rounded-lg bg-gray-50 p-3"><h4 className="text-sm font-semibold">{item.title}</h4><p className="mt-2 whitespace-pre-wrap text-xs leading-relaxed text-gray-700">{item.value}</p></div>)}</div> : <p className="mt-2 whitespace-pre-wrap rounded-lg bg-gray-50 p-3 text-sm text-gray-700">{DEFAULT_CLAIM_GUIDELINES[guideTopic] as string}</p>}<p className="mt-4 text-xs text-gray-500">Untuk mengelola panduan khusus per program, tambahkan promo terlebih dahulu pada tabel promos di Supabase.</p></article>}</div>
       </section>}
 
-      {section === "monitoring" && <section className="panel mt-5 overflow-hidden"><div className="p-4 flex flex-wrap gap-3 justify-between items-center"><div><h1 className="text-xl font-black">Monitoring Rate Claim</h1><p className="text-xs text-gray-500 mt-1">H+1/H+5 dihitung berdasarkan hari kalender dari Tanggal BAST/Tgl BSTK. SSU memerlukan kolom Kode Promo yang sudah terdaftar di Supabase.</p></div><div className="flex gap-2">{canImport && <label className={`btn border cursor-pointer ${busy ? "opacity-50" : ""}`}>Impor Excel/CSV<input disabled={busy} className="hidden" type="file" accept=".xlsx,.xls,.csv" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importFile(file); event.currentTarget.value = ""; }} /></label>}<button className="btn red" type="button" onClick={exportFile}>Ekspor Excel</button></div></div><div className="px-4 pb-3 flex flex-wrap gap-2"><input className="field max-w-64" placeholder="Cari dealer, customer, mesin, program" value={query} onChange={(event) => setQuery(event.target.value)} /><select className="field max-w-48" value={filter} onChange={(event) => setFilter(event.target.value)}>{["Semua", ...categories].map((option) => <option key={option}>{option}</option>)}</select></div><div className="overflow-x-auto"><table><thead><tr>{["Nama Dealer", "Tanggal Billing", "Nama Customer", "Tipe Motor", "No Mesin", "Info Program", "Tanggal BAST", "Tanggal Klaim"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{!loading && filtered.length === 0 ? <tr><td colSpan={8}>Tidak ada unit sesuai filter.</td></tr> : filtered.map((row) => <tr key={`${row.chassis}-${row.promo_code}`}><td>{row.dealer_name || row.dealer_code}</td><td>{row.billing_date || "—"}</td><td>{row.customer_name || "—"}</td><td>{row.motorcycle_type || "—"}</td><td>{row.engine_no || row.chassis}</td><td>{programLabel(row)}</td><td>{row.bast_date}</td><td>{row.claim_date || "—"}</td></tr>)}</tbody></table></div></section>}
+      {section === "monitoring" && <section className="panel mt-5 overflow-hidden"><div className="p-4 flex flex-wrap gap-3 justify-between items-center"><div><h1 className="text-xl font-black">Monitoring Rate Claim</h1><p className="text-xs text-gray-500 mt-1">H+1/H+5 dihitung berdasarkan hari kalender dari Tanggal BAST/Tgl BSTK. Jika Kode Promo kosong, Info Program digunakan sebagai kode dan promo draft dibuat otomatis.</p></div><div className="flex gap-2">{canImport && <label className={`btn border cursor-pointer ${busy ? "opacity-50" : ""}`}>Impor Excel/CSV<input disabled={busy} className="hidden" type="file" accept=".xlsx,.xls,.csv" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importFile(file); event.currentTarget.value = ""; }} /></label>}<button className="btn red" type="button" onClick={exportFile}>Ekspor Excel</button></div></div><div className="px-4 pb-3 flex flex-wrap gap-2"><input className="field max-w-64" placeholder="Cari dealer, customer, mesin, program" value={query} onChange={(event) => setQuery(event.target.value)} /><select className="field max-w-48" value={filter} onChange={(event) => setFilter(event.target.value)}>{["Semua", ...categories].map((option) => <option key={option}>{option}</option>)}</select></div><div className="overflow-x-auto"><table><thead><tr>{["Nama Dealer", "Tanggal Billing", "Nama Customer", "Tipe Motor", "No Mesin", "Info Program", "Tanggal BAST", "Tanggal Klaim"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{!loading && filtered.length === 0 ? <tr><td colSpan={8}>Tidak ada unit sesuai filter.</td></tr> : filtered.map((row) => <tr key={`${row.chassis}-${row.promo_code}`}><td>{row.dealer_name || row.dealer_code}</td><td>{row.billing_date || "—"}</td><td>{row.customer_name || "—"}</td><td>{row.motorcycle_type || "—"}</td><td>{row.engine_no || row.chassis}</td><td>{programLabel(row)}</td><td>{row.bast_date}</td><td>{row.claim_date || "—"}</td></tr>)}</tbody></table></div></section>}
     </main>
   </div>;
 }
