@@ -21,7 +21,8 @@ type GuideDetails = {
 type PromoGuide = { id: string; promo_code: string; title: string; is_published: boolean; terms: string | null; supporting_documents: string | null; claim_guidelines: GuideDetails | null };
 type ExcelRow = Record<string, unknown>;
 type Section = "alert" | "monitoring" | "terms";
-const categories = ["Claim H+1", "Belum Klaim", "Rejected", "Overdue", "Claim di luar H+1"] as const;
+type AlertView = "overview" | "history";
+const categories = ["Claim H+1", "Belum Klaim", "Rejected", "Overdue", "Claim H+5", "Claim di luar H+5"] as const;
 const guideTopics: { id: GuideTopic; title: string }[] = [
   { id: "purpose", title: "Tujuan Program" },
   { id: "period", title: "Periode Program" },
@@ -59,15 +60,23 @@ function withDefaultGuidelines(value: GuideDetails | null): GuideDetails {
 }
 
 function cell(row: ExcelRow, ...keys: string[]) {
+  const normalize = (value: string) => value.toLowerCase().replace(/[^a-z0-9]/g, "");
+  const requested = new Set(keys.map(normalize));
   for (const key of keys) {
-    const value = row[key];
+    const actualKey = Object.keys(row).find((candidate) => requested.has(normalize(candidate)) && normalize(candidate) === normalize(key));
+    const value = actualKey ? row[actualKey] : undefined;
     if (value == null || String(value).trim() === "") continue;
     if (value instanceof Date) return value.toISOString().slice(0, 10);
-    if (typeof value === "number" && key.toLowerCase().includes("date")) {
+    if (typeof value === "number" && /(date|tanggal|billing)/i.test(key)) {
       const parsed = XLSX.SSF.parse_date_code(value);
       if (parsed) return `${parsed.y}-${String(parsed.m).padStart(2, "0")}-${String(parsed.d).padStart(2, "0")}`;
     }
-    return String(value).trim();
+    const text = String(value).trim();
+    if (/(date|tanggal|billing)/i.test(key)) {
+      const dmy = text.match(/^(\d{1,2})[/.\-](\d{1,2})[/.\-](\d{4})$/);
+      if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
+    }
+    return text;
   }
   return "";
 }
@@ -85,6 +94,7 @@ export default function Dashboard() {
   const [savingGuide, setSavingGuide] = useState<string | null>(null);
   const [section, setSection] = useState<Section>("alert");
   const [guideTopic, setGuideTopic] = useState<GuideTopic>("purpose");
+  const [alertView, setAlertView] = useState<AlertView>("overview");
   const canImport = profile?.role === "Admin" || profile?.role === "Super Admin";
 
   async function load() {
@@ -93,7 +103,7 @@ export default function Dashboard() {
     if (!auth.user) { router.replace("/login"); return; }
     const [profileRes, salesRes, promosRes] = await Promise.all([
       supabase.from("profiles").select("full_name,role,dealer_code").eq("id", auth.user.id).maybeSingle(),
-      supabase.from("sales").select("id,chassis,dealer_code,promo_code,bast_date,claim_date,claim_result").order("bast_date", { ascending: false }),
+      supabase.from("sales").select("id,chassis,dealer_code,dealer_name,billing_date,customer_name,motorcycle_type,engine_no,promo_code,program_info,bast_date,claim_date,claim_result").order("bast_date", { ascending: false }),
       supabase.from("promos").select("id,promo_code,title,is_published,terms,supporting_documents,claim_guidelines").order("promo_code"),
     ]);
     if (profileRes.error) throw new Error(profileRes.error.message);
@@ -112,9 +122,22 @@ export default function Dashboard() {
   }, [router]);
 
   const data = useMemo(() => rows.map((row) => ({ ...row, category: categoryOf(row) })), [rows]);
-  const filtered = data.filter((row) => (filter === "Semua" || row.category === filter) && [row.chassis, row.dealer_code, row.promo_code].join(" ").toLowerCase().includes(query.toLowerCase()));
+  const filtered = data.filter((row) => (filter === "Semua" || row.category === filter) && [row.chassis, row.engine_no, row.dealer_name, row.dealer_code, row.customer_name, row.motorcycle_type, row.program_info, row.promo_code].join(" ").toLowerCase().includes(query.toLowerCase()));
   const count = (category: string) => data.filter((row) => row.category === category).length;
   const reminders = data.filter((row) => row.category === "Belum Klaim" || row.category === "Overdue");
+  const history = Object.values(data.reduce<Record<string, { dealer_name: string; total_sales: number; claim_h1: number; no_claim: number; rejected: number; overdue: number; claim_h5: number }>>((acc, row) => {
+    const key = row.dealer_code;
+    const item = acc[key] ??= { dealer_name: row.dealer_name || row.dealer_code, total_sales: 0, claim_h1: 0, no_claim: 0, rejected: 0, overdue: 0, claim_h5: 0 };
+    item.total_sales++;
+    if (row.category === "Claim H+1") item.claim_h1++;
+    if (row.category === "Belum Klaim") item.no_claim++;
+    if (row.category === "Rejected") item.rejected++;
+    if (row.category === "Overdue") item.overdue++;
+    if (row.category === "Claim H+5") item.claim_h5++;
+    return acc;
+  }, {})).sort((a, b) => a.dealer_name.localeCompare(b.dealer_name));
+  const rejectedTop = data.filter((row) => row.category === "Rejected").sort((a, b) => (b.claim_date || b.bast_date).localeCompare(a.claim_date || a.bast_date)).slice(0, 5);
+  const programLabel = (row: Sale) => row.program_info || guides.find((guide) => guide.promo_code === row.promo_code)?.title || row.promo_code;
 
   function changeGuide(id: string, field: Exclude<GuideTopic, "required_documents">, value: string) {
     setGuides((current) => current.map((guide) => guide.id === id ? { ...guide, claim_guidelines: { ...(guide.claim_guidelines ?? {}), [field]: value } } : guide));
@@ -136,12 +159,25 @@ export default function Dashboard() {
     setBusy(true);
     try {
       const workbook = XLSX.read(await file.arrayBuffer(), { type: "array", cellDates: true });
-      const parsed = (XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]) as ExcelRow[]).map((row) => ({
-        chassis: cell(row, "chassis", "nomor_rangka"), dealer_code: cell(row, "dealer_code", "kode_dealer"), promo_code: cell(row, "promo_code", "kode_promo"),
-        bast_date: cell(row, "bast_date", "tanggal_bast"), claim_date: cell(row, "claim_date", "tanggal_klaim") || null,
-        claim_result: cell(row, "claim_result", "hasil_klaim") || null,
-      }));
-      if (!parsed.length || parsed.some((row) => !row.chassis || !row.dealer_code || !row.promo_code || !row.bast_date)) throw new Error("Data kosong atau kolom wajib belum lengkap.");
+      const parsed = (XLSX.utils.sheet_to_json(workbook.Sheets[workbook.SheetNames[0]]) as ExcelRow[]).map((row) => {
+        const engineNo = cell(row, "engine_no", "no_mesin", "nomor_mesin");
+        const chassis = cell(row, "chassis", "nomor_rangka") || engineNo;
+        return {
+          chassis,
+          engine_no: engineNo || null,
+          dealer_code: cell(row, "dealer_code", "kode_dealer"),
+          dealer_name: cell(row, "dealer_name", "nama_dealer") || null,
+          billing_date: cell(row, "billing_date", "tanggal_billing") || null,
+          customer_name: cell(row, "customer_name", "nama_customer", "nama_konsumen") || null,
+          motorcycle_type: cell(row, "motorcycle_type", "tipe_motor", "tipe_mobil") || null,
+          promo_code: cell(row, "promo_code", "kode_promo"),
+          program_info: cell(row, "program_info", "info_program", "nama_program") || null,
+          bast_date: cell(row, "bast_date", "tanggal_bast"),
+          claim_date: cell(row, "claim_date", "tanggal_klaim") || null,
+          claim_result: cell(row, "claim_result", "hasil_klaim") || null,
+        };
+      });
+      if (!parsed.length || parsed.some((row) => !row.chassis || !row.engine_no || !row.dealer_code || !row.dealer_name || !row.billing_date || !row.customer_name || !row.motorcycle_type || !row.promo_code || !row.bast_date)) throw new Error("Data kosong. Kolom wajib: nama/kode dealer, tanggal billing, nama customer, tipe motor, no mesin, kode promo, dan tanggal BAST.");
       setNote("Mengimpor data penjualan...");
       const { error } = await createClient().from("sales").upsert(parsed, { onConflict: "chassis,promo_code" });
       if (error) throw new Error(error.message);
@@ -153,13 +189,14 @@ export default function Dashboard() {
   function exportFile() {
     const workbook = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(filtered.map(({ category, ...row }) => ({ ...row, kategori_monitoring: category }))), "Alert Claim");
-    const dealerTotals = Object.values(data.reduce<Record<string, { dealer_code: string; total_unit: number; claim_h1: number; belum_klaim: number; rejected: number; overdue: number }>>((acc, row) => {
-      const total = acc[row.dealer_code] ??= { dealer_code: row.dealer_code, total_unit: 0, claim_h1: 0, belum_klaim: 0, rejected: 0, overdue: 0 };
-      total.total_unit++;
+    const dealerTotals = Object.values(data.reduce<Record<string, { dealer: string; dealer_code: string; total_penjualan: number; claim_h1: number; belum_claim: number; rejected: number; overdue: number; claim_h5: number }>>((acc, row) => {
+      const total = acc[row.dealer_code] ??= { dealer: row.dealer_name || row.dealer_code, dealer_code: row.dealer_code, total_penjualan: 0, claim_h1: 0, belum_claim: 0, rejected: 0, overdue: 0, claim_h5: 0 };
+      total.total_penjualan++;
       if (row.category === "Claim H+1") total.claim_h1++;
-      if (row.category === "Belum Klaim") total.belum_klaim++;
+      if (row.category === "Belum Klaim") total.belum_claim++;
       if (row.category === "Rejected") total.rejected++;
       if (row.category === "Overdue") total.overdue++;
+      if (row.category === "Claim H+5") total.claim_h5++;
       return acc;
     }, {}));
     XLSX.utils.book_append_sheet(workbook, XLSX.utils.json_to_sheet(dealerTotals), "Rekap Dealer");
@@ -191,9 +228,16 @@ export default function Dashboard() {
       <p className="text-sm text-gray-500 mt-4" role="status">{note}</p>
 
       {section === "alert" && <>
-        <div className="mt-5"><h1 className="text-2xl font-black">Alert Claim</h1><p className="text-sm text-gray-500 mt-1">Ringkasan status unit dan tindak lanjut yang perlu diperhatikan.</p></div>
-        <div className="grid grid-cols-2 xl:grid-cols-5 gap-3 mt-5">{[["Total unit penjualan", data.length], ["Claim H+1", count("Claim H+1")], ["Belum klaim", count("Belum Klaim")], ["Rejected", count("Rejected")], ["Melewati deadline", count("Overdue")]].map(([label, value]) => <div className="panel p-4" key={label}><p className="text-xs text-gray-500">{label}</p><p className="text-3xl font-black mt-2">{value}</p></div>)}</div>
-        {profile?.role === "Dealer" && <section className={`panel p-5 mt-6 ${reminders.some((row) => row.category === "Overdue") ? "border-red-300 bg-red-50" : "border-amber-300 bg-amber-50"}`}><h2 className="font-bold">Pengingat klaim dealer</h2>{reminders.length ? <><p className="text-sm mt-1">Ada {reminders.length} unit yang belum memiliki tanggal klaim. Segera tindak lanjuti melalui proses klaim yang berlaku.</p><div className="flex flex-wrap gap-2 mt-3">{reminders.slice(0, 8).map((row) => <span key={`${row.chassis}-${row.promo_code}`} className="rounded-full bg-white border px-3 py-1 text-xs">{row.chassis} · {row.promo_code} · {row.category}{row.category === "Overdue" ? ` (batas H+1 ${h1Deadline(row.bast_date).toISOString().slice(0, 10)})` : ""}</span>)}{reminders.length > 8 && <span className="text-xs self-center">+{reminders.length - 8} unit lainnya</span>}</div></> : <p className="text-sm mt-1">Tidak ada unit yang perlu diingatkan saat ini.</p>}</section>}
+        <div className="mt-5"><h1 className="text-2xl font-black">Alert Claim</h1><p className="text-sm text-gray-500 mt-1">Ringkasan status unit dan riwayat klaim dealer.</p></div>
+        <div className="mt-4 flex gap-2 border-b"><button type="button" onClick={() => setAlertView("overview")} className={`border-b-2 px-3 py-2 text-sm font-semibold ${alertView === "overview" ? "border-red-700 text-red-700" : "border-transparent text-gray-500"}`}>Ringkasan Alert</button><button type="button" onClick={() => setAlertView("history")} className={`border-b-2 px-3 py-2 text-sm font-semibold ${alertView === "history" ? "border-red-700 text-red-700" : "border-transparent text-gray-500"}`}>Claim History</button></div>
+        {alertView === "overview" ? <>
+          <div className="grid grid-cols-2 xl:grid-cols-5 gap-3 mt-5">{[["Total unit penjualan", data.length], ["Claim H+1", count("Claim H+1")], ["Belum klaim", count("Belum Klaim")], ["Rejected", count("Rejected")], ["Melewati deadline", count("Overdue")]].map(([label, value]) => <div className="panel p-4" key={label}><p className="text-xs text-gray-500">{label}</p><p className="text-3xl font-black mt-2">{value}</p></div>)}</div>
+          {profile?.role === "Dealer" && <section className={`panel p-5 mt-6 ${reminders.some((row) => row.category === "Overdue") ? "border-red-300 bg-red-50" : "border-amber-300 bg-amber-50"}`}><h2 className="font-bold">Pengingat klaim dealer</h2>{reminders.length ? <><p className="text-sm mt-1">Ada {reminders.length} unit yang belum memiliki tanggal klaim. Segera tindak lanjuti melalui proses klaim yang berlaku.</p><div className="flex flex-wrap gap-2 mt-3">{reminders.slice(0, 8).map((row) => <span key={`${row.chassis}-${row.promo_code}`} className="rounded-full bg-white border px-3 py-1 text-xs">{row.engine_no || row.chassis} · {row.promo_code} · {row.category}{row.category === "Overdue" ? ` (batas H+1 ${h1Deadline(row.bast_date).toISOString().slice(0, 10)})` : ""}</span>)}{reminders.length > 8 && <span className="text-xs self-center">+{reminders.length - 8} unit lainnya</span>}</div></> : <p className="text-sm mt-1">Tidak ada unit yang perlu diingatkan saat ini.</p>}</section>}
+        </> : <div className="mt-5 grid gap-5">
+          <section className="panel overflow-hidden"><div className="p-4"><h2 className="font-bold">Rekap Claim History per Dealer</h2></div><div className="overflow-x-auto"><table><thead><tr>{["Nama Dealer", "Total Penjualan", "Claim H+1", "Belum Claim", "Rejected", "Overdue", "Claim H+5"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{history.map((item) => <tr key={item.dealer_name}><td>{item.dealer_name}</td><td>{item.total_sales}</td><td>{item.claim_h1}</td><td>{item.no_claim}</td><td>{item.rejected}</td><td>{item.overdue}</td><td>{item.claim_h5}</td></tr>)}{history.length === 0 && <tr><td colSpan={7}>Belum ada riwayat penjualan.</td></tr>}</tbody></table></div></section>
+          <section className="panel p-5"><h2 className="font-bold">Grafik distribusi klaim</h2><p className="text-xs text-gray-500 mt-1">Jumlah unit per kategori monitoring.</p><div className="mt-4 grid gap-3">{(["Claim H+1", "Belum Klaim", "Rejected", "Overdue", "Claim H+5"] as const).map((category) => { const value = count(category); const max = Math.max(1, ...(["Claim H+1", "Belum Klaim", "Rejected", "Overdue", "Claim H+5"] as const).map(count)); return <div key={category} className="grid grid-cols-[110px_1fr_36px] items-center gap-3 text-xs sm:grid-cols-[140px_1fr_40px]"><span>{category}</span><div className="h-3 overflow-hidden rounded-full bg-gray-100"><div className={`h-full rounded-full ${category === "Rejected" || category === "Overdue" ? "bg-red-700" : "bg-rose-400"}`} style={{ width: `${(value / max) * 100}%` }} /></div><b className="text-right">{value}</b></div>; })}</div></section>
+          <section className="panel overflow-hidden"><div className="p-4"><h2 className="font-bold">Top 5 Klaim Rejected Terbaru</h2></div><div className="overflow-x-auto"><table><thead><tr>{["Nama Dealer", "Nama Customer", "No Mesin", "Info Program", "Tanggal Klaim", "Hasil Klaim"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{rejectedTop.map((row) => <tr key={`${row.dealer_code}-${row.engine_no || row.chassis}-${row.promo_code}`}><td>{row.dealer_name || row.dealer_code}</td><td>{row.customer_name || "—"}</td><td>{row.engine_no || row.chassis}</td><td>{programLabel(row)}</td><td>{row.claim_date || "—"}</td><td>{row.claim_result || "Rejected"}</td></tr>)}{rejectedTop.length === 0 && <tr><td colSpan={6}>Belum ada klaim rejected.</td></tr>}</tbody></table></div></section>
+        </div>}
       </>}
 
       {section === "terms" && <section className="mt-5">
@@ -212,7 +256,7 @@ export default function Dashboard() {
         })}{guides.length === 0 && <div className="panel p-5 text-sm text-gray-500">Belum ada program promo untuk diisi. Tambahkan program promo di Supabase terlebih dahulu.</div>}</div>
       </section>}
 
-      {section === "monitoring" && <section className="panel mt-5 overflow-hidden"><div className="p-4 flex flex-wrap gap-3 justify-between items-center"><div><h1 className="text-xl font-black">Monitoring Claim</h1><p className="text-xs text-gray-500 mt-1">H+1 dihitung satu hari kalender setelah BAST, termasuk Sabtu, Minggu, dan hari libur.</p></div><div className="flex gap-2">{canImport && <label className={`btn border cursor-pointer ${busy ? "opacity-50" : ""}`}>Impor Excel/CSV<input disabled={busy} className="hidden" type="file" accept=".xlsx,.xls,.csv" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importFile(file); event.currentTarget.value = ""; }} /></label>}<button className="btn red" type="button" onClick={exportFile}>Ekspor Excel</button></div></div><div className="px-4 pb-3 flex flex-wrap gap-2"><input className="field max-w-64" placeholder="Cari rangka, dealer, promo" value={query} onChange={(event) => setQuery(event.target.value)} /><select className="field max-w-48" value={filter} onChange={(event) => setFilter(event.target.value)}>{["Semua", ...categories].map((option) => <option key={option}>{option}</option>)}</select></div><div className="overflow-x-auto"><table><thead><tr>{["Nomor rangka", "Dealer", "Promo", "Tanggal BAST", "Tanggal klaim", "Alert claim", "Batas H+1"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{!loading && filtered.length === 0 ? <tr><td colSpan={7}>Tidak ada unit sesuai filter.</td></tr> : filtered.map((row) => <tr key={`${row.chassis}-${row.promo_code}`}><td>{row.chassis}</td><td>{row.dealer_code}</td><td>{row.promo_code}</td><td>{row.bast_date}</td><td>{row.claim_date || "—"}</td><td><span className={row.category === "Overdue" || row.category === "Rejected" ? "font-bold text-red-700" : "font-semibold"}>{row.category}</span></td><td>{h1Deadline(row.bast_date).toISOString().slice(0, 10)}</td></tr>)}</tbody></table></div></section>}
+      {section === "monitoring" && <section className="panel mt-5 overflow-hidden"><div className="p-4 flex flex-wrap gap-3 justify-between items-center"><div><h1 className="text-xl font-black">Monitoring Rate Claim</h1><p className="text-xs text-gray-500 mt-1">H+1/H+5 dihitung berdasarkan hari kalender dari tanggal BAST.</p></div><div className="flex gap-2">{canImport && <label className={`btn border cursor-pointer ${busy ? "opacity-50" : ""}`}>Impor Excel/CSV<input disabled={busy} className="hidden" type="file" accept=".xlsx,.xls,.csv" onChange={(event) => { const file = event.target.files?.[0]; if (file) void importFile(file); event.currentTarget.value = ""; }} /></label>}<button className="btn red" type="button" onClick={exportFile}>Ekspor Excel</button></div></div><div className="px-4 pb-3 flex flex-wrap gap-2"><input className="field max-w-64" placeholder="Cari dealer, customer, mesin, program" value={query} onChange={(event) => setQuery(event.target.value)} /><select className="field max-w-48" value={filter} onChange={(event) => setFilter(event.target.value)}>{["Semua", ...categories].map((option) => <option key={option}>{option}</option>)}</select></div><div className="overflow-x-auto"><table><thead><tr>{["Nama Dealer", "Tanggal Billing", "Nama Customer", "Tipe Motor", "No Mesin", "Info Program", "Tanggal BAST", "Tanggal Klaim"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{!loading && filtered.length === 0 ? <tr><td colSpan={8}>Tidak ada unit sesuai filter.</td></tr> : filtered.map((row) => <tr key={`${row.chassis}-${row.promo_code}`}><td>{row.dealer_name || row.dealer_code}</td><td>{row.billing_date || "—"}</td><td>{row.customer_name || "—"}</td><td>{row.motorcycle_type || "—"}</td><td>{row.engine_no || row.chassis}</td><td>{programLabel(row)}</td><td>{row.bast_date}</td><td>{row.claim_date || "—"}</td></tr>)}</tbody></table></div></section>}
     </main>
   </div>;
 }

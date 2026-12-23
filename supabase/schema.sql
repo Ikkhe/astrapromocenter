@@ -39,6 +39,12 @@ create table if not exists public.sales (
   bast_date date not null,
   claim_date date,
   claim_result text,
+  dealer_name text,
+  billing_date date,
+  customer_name text,
+  motorcycle_type text,
+  engine_no text,
+  program_info text,
   promo_deadline date,
   created_at timestamptz not null default now(),
   unique(chassis, promo_code)
@@ -47,6 +53,12 @@ create table if not exists public.sales (
 -- Upgrade instalasi yang sudah memakai versi schema sebelumnya.
 alter table public.promos add column if not exists category text;
 alter table public.promos add column if not exists claim_guidelines jsonb not null default '{}'::jsonb;
+alter table public.sales add column if not exists dealer_name text;
+alter table public.sales add column if not exists billing_date date;
+alter table public.sales add column if not exists customer_name text;
+alter table public.sales add column if not exists motorcycle_type text;
+alter table public.sales add column if not exists engine_no text;
+alter table public.sales add column if not exists program_info text;
 alter table public.sales alter column promo_deadline drop not null;
 
 create index if not exists sales_dealer_code_idx on public.sales(dealer_code);
