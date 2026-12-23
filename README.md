@@ -31,7 +31,7 @@ where id = 'UUID_USER_DARI_AUTH_USERS';
 - RLS aktif pada ketiga tabel. Uji kebijakan dengan akun uji sebelum memakai data operasional.
 
 ## Alert Claim
-- Dashboard memiliki sidebar untuk Alert Claim, Monitoring Claim, dan Syarat Ketentuan Claim. Admin/Super Admin memperbarui data melalui impor monitoring dan editor panduan; Alert Claim dihitung otomatis dari data yang sudah dimuat.
+- Dashboard memiliki sidebar untuk Alert Claim, Monitoring Claim, dan Syarat Ketentuan Claim. Admin/Super Admin memperbarui data melalui impor monitoring dan editor panduan; Ringkasan Alert dapat difilter dengan dealer, bulan, dan tahun.
 - Dashboard membaca data unit dari tabel `sales`. H+1 dihitung dari tanggal BAST ditambah satu hari kalender, termasuk akhir pekan dan hari libur.
 - Kategori monitoring: Claim H+1 (klaim pada atau sebelum tanggal BAST + 1), Belum Klaim, Rejected, Overdue (belum klaim setelah tanggal BAST + 1), dan Claim di luar H+1. Rejected memakai nilai sumber `claim_result`; aplikasi tidak membuat status approval tambahan.
 - Dealer mendapat reminder di dashboard untuk unit tanpa `claim_date` yang masih dalam tenggat atau melewati batas H+1. Reminder muncul otomatis ketika dashboard dibuka dan data dimuat.
@@ -40,6 +40,7 @@ where id = 'UUID_USER_DARI_AUTH_USERS';
 - Isi awal panduan Papua mencakup tujuan peningkatan utilisasi dan efektivitas program, periode bulanan, kriteria unit/area/periode, batas H+1 kalender, daftar dokumen, dan empat langkah pengajuan melalui STAR. Admin/Super Admin perlu menyimpan isian untuk tiap promo agar tersimpan di database.
 - Admin/Super Admin dapat mengimpor Excel/CSV dengan kolom `dealer_name`, `dealer_code`, `billing_date`, `customer_name`, `motorcycle_type`, `engine_no`, `promo_code`, dan `bast_date`. Header boleh menggunakan nama kolom berbahasa Indonesia seperti `Nama Dealer`, `Tanggal Billing`, `Nama Customer`, `Tipe Motor`, dan `No Mesin`. `program_info`, `claim_date`, dan `claim_result` opsional; nama program dapat diambil dari judul promo. H+1 dan H+5 dihitung dari BAST berdasarkan hari kalender.
 - Ekspor Excel memuat hasil monitoring sesuai filter dan rekap per dealer.
+- Tombol Alert Claim Auto membuat reminder in-app untuk dealer pada unit Belum Klaim, Rejected, dan Overdue. Dealer melihat reminder pada dashboard setelah login. Fitur ini tidak mengirim email/push.
 
 Setelah mengubah `supabase/schema.sql`, jalankan ulang seluruh berkas di SQL Editor supaya struktur tabel dan policy sesuai versi aplikasi.
 

@@ -9,6 +9,7 @@ import { categoryOf, h1Deadline, Sale } from "../../lib/monitoring";
 import { createClient } from "../../utils/supabase/client";
 
 type Profile = { full_name: string; role: string; dealer_code: string | null };
+type ClaimReminder = { id: string; sale_id: string; dealer_code: string; alert_type: "Belum Klaim" | "Rejected" | "Overdue"; reminder_date: string; created_at: string };
 type GuideTopic = "purpose" | "period" | "eligible_units" | "deadline" | "required_documents" | "star_procedure";
 type GuideDetails = {
   purpose?: string;
@@ -85,6 +86,7 @@ export default function Dashboard() {
   const router = useRouter();
   const [rows, setRows] = useState<Sale[]>([]);
   const [guides, setGuides] = useState<PromoGuide[]>([]);
+  const [claimReminders, setClaimReminders] = useState<ClaimReminder[]>([]);
   const [profile, setProfile] = useState<Profile | null>(null);
   const [filter, setFilter] = useState("Semua");
   const [query, setQuery] = useState("");
@@ -95,23 +97,29 @@ export default function Dashboard() {
   const [section, setSection] = useState<Section>("alert");
   const [guideTopic, setGuideTopic] = useState<GuideTopic>("purpose");
   const [alertView, setAlertView] = useState<AlertView>("overview");
+  const [selectedDealer, setSelectedDealer] = useState("all");
+  const [selectedMonth, setSelectedMonth] = useState("all");
+  const [selectedYear, setSelectedYear] = useState("all");
   const canImport = profile?.role === "Admin" || profile?.role === "Super Admin";
 
   async function load() {
     const supabase = createClient();
     const { data: auth } = await supabase.auth.getUser();
     if (!auth.user) { router.replace("/login"); return; }
-    const [profileRes, salesRes, promosRes] = await Promise.all([
+    const [profileRes, salesRes, promosRes, remindersRes] = await Promise.all([
       supabase.from("profiles").select("full_name,role,dealer_code").eq("id", auth.user.id).maybeSingle(),
       supabase.from("sales").select("id,chassis,dealer_code,dealer_name,billing_date,customer_name,motorcycle_type,engine_no,promo_code,program_info,bast_date,claim_date,claim_result").order("bast_date", { ascending: false }),
       supabase.from("promos").select("id,promo_code,title,is_published,terms,supporting_documents,claim_guidelines").order("promo_code"),
+      supabase.from("claim_reminders").select("id,sale_id,dealer_code,alert_type,reminder_date,created_at").order("created_at", { ascending: false }),
     ]);
     if (profileRes.error) throw new Error(profileRes.error.message);
     if (salesRes.error) throw new Error(salesRes.error.message);
     if (promosRes.error) throw new Error(promosRes.error.message);
+    if (remindersRes.error) throw new Error(remindersRes.error.message);
     setProfile(profileRes.data);
     setRows((salesRes.data ?? []) as Sale[]);
     setGuides(((promosRes.data ?? []) as PromoGuide[]).map((guide) => ({ ...guide, claim_guidelines: withDefaultGuidelines(guide.claim_guidelines) })));
+    setClaimReminders((remindersRes.data ?? []) as ClaimReminder[]);
     setNote(`${salesRes.data?.length ?? 0} unit penjualan dimuat.`);
   }
 
@@ -124,7 +132,6 @@ export default function Dashboard() {
   const data = useMemo(() => rows.map((row) => ({ ...row, category: categoryOf(row) })), [rows]);
   const filtered = data.filter((row) => (filter === "Semua" || row.category === filter) && [row.chassis, row.engine_no, row.dealer_name, row.dealer_code, row.customer_name, row.motorcycle_type, row.program_info, row.promo_code].join(" ").toLowerCase().includes(query.toLowerCase()));
   const count = (category: string) => data.filter((row) => row.category === category).length;
-  const reminders = data.filter((row) => row.category === "Belum Klaim" || row.category === "Overdue");
   const history = Object.values(data.reduce<Record<string, { dealer_name: string; total_sales: number; claim_h1: number; no_claim: number; rejected: number; overdue: number; claim_h5: number }>>((acc, row) => {
     const key = row.dealer_code;
     const item = acc[key] ??= { dealer_name: row.dealer_name || row.dealer_code, total_sales: 0, claim_h1: 0, no_claim: 0, rejected: 0, overdue: 0, claim_h5: 0 };
@@ -138,6 +145,11 @@ export default function Dashboard() {
   }, {})).sort((a, b) => a.dealer_name.localeCompare(b.dealer_name));
   const rejectedTop = data.filter((row) => row.category === "Rejected").sort((a, b) => (b.claim_date || b.bast_date).localeCompare(a.claim_date || a.bast_date)).slice(0, 5);
   const programLabel = (row: Sale) => row.program_info || guides.find((guide) => guide.promo_code === row.promo_code)?.title || row.promo_code;
+  const dealerOptions = Array.from(new Map(data.map((row) => [row.dealer_code, row.dealer_name || row.dealer_code])).entries()).sort((a, b) => a[1].localeCompare(b[1]));
+  const yearOptions = Array.from(new Set(data.map((row) => row.bast_date.slice(0, 4)).filter(Boolean))).sort((a, b) => b.localeCompare(a));
+  const alertRows = data.filter((row) => (selectedDealer === "all" || row.dealer_code === selectedDealer) && (selectedMonth === "all" || row.bast_date.slice(5, 7) === selectedMonth) && (selectedYear === "all" || row.bast_date.slice(0, 4) === selectedYear));
+  const alertReminders = alertRows.filter((row) => row.category === "Belum Klaim" || row.category === "Rejected" || row.category === "Overdue");
+  const publishedReminders = claimReminders.filter((reminder) => data.some((row) => row.id === reminder.sale_id && row.category === reminder.alert_type));
 
   function changeGuide(id: string, field: Exclude<GuideTopic, "required_documents">, value: string) {
     setGuides((current) => current.map((guide) => guide.id === id ? { ...guide, claim_guidelines: { ...(guide.claim_guidelines ?? {}), [field]: value } } : guide));
@@ -153,6 +165,19 @@ export default function Dashboard() {
     setSavingGuide(null);
     if (error) { setNote(`Syarat promo ${guide.promo_code} gagal disimpan: ${error.message}`); return; }
     setNote(`Syarat dan ketentuan ${guide.promo_code} tersimpan untuk seluruh pengguna.`);
+  }
+
+  async function sendAutoAlert() {
+    const targets = alertReminders.filter((row) => row.id);
+    if (!targets.length) { setNote("Tidak ada unit Belum Klaim, Rejected, atau Overdue pada filter ini."); return; }
+    setBusy(true);
+    const reminderDate = new Date().toLocaleDateString("en-CA", { timeZone: "Asia/Jakarta" });
+    const payload = targets.map((row) => ({ sale_id: row.id!, dealer_code: row.dealer_code, alert_type: row.category as ClaimReminder["alert_type"], reminder_date: reminderDate }));
+    const { error } = await createClient().from("claim_reminders").upsert(payload, { onConflict: "sale_id,alert_type,reminder_date" });
+    setBusy(false);
+    if (error) { setNote(`Alert gagal dibuat: ${error.message}`); return; }
+    await load();
+    setNote(`${payload.length} pengingat ditampilkan pada dashboard dealer yang terkait. Pengingat ini adalah notifikasi dalam aplikasi.`);
   }
 
   async function importFile(file: File) {
@@ -231,8 +256,9 @@ export default function Dashboard() {
         <div className="mt-5"><h1 className="text-2xl font-black">Alert Claim</h1><p className="text-sm text-gray-500 mt-1">Ringkasan status unit dan riwayat klaim dealer.</p></div>
         <div className="mt-4 flex gap-2 border-b"><button type="button" onClick={() => setAlertView("overview")} className={`border-b-2 px-3 py-2 text-sm font-semibold ${alertView === "overview" ? "border-red-700 text-red-700" : "border-transparent text-gray-500"}`}>Ringkasan Alert</button><button type="button" onClick={() => setAlertView("history")} className={`border-b-2 px-3 py-2 text-sm font-semibold ${alertView === "history" ? "border-red-700 text-red-700" : "border-transparent text-gray-500"}`}>Claim History</button></div>
         {alertView === "overview" ? <>
-          <div className="grid grid-cols-2 xl:grid-cols-5 gap-3 mt-5">{[["Total unit penjualan", data.length], ["Claim H+1", count("Claim H+1")], ["Belum klaim", count("Belum Klaim")], ["Rejected", count("Rejected")], ["Melewati deadline", count("Overdue")]].map(([label, value]) => <div className="panel p-4" key={label}><p className="text-xs text-gray-500">{label}</p><p className="text-3xl font-black mt-2">{value}</p></div>)}</div>
-          {profile?.role === "Dealer" && <section className={`panel p-5 mt-6 ${reminders.some((row) => row.category === "Overdue") ? "border-red-300 bg-red-50" : "border-amber-300 bg-amber-50"}`}><h2 className="font-bold">Pengingat klaim dealer</h2>{reminders.length ? <><p className="text-sm mt-1">Ada {reminders.length} unit yang belum memiliki tanggal klaim. Segera tindak lanjuti melalui proses klaim yang berlaku.</p><div className="flex flex-wrap gap-2 mt-3">{reminders.slice(0, 8).map((row) => <span key={`${row.chassis}-${row.promo_code}`} className="rounded-full bg-white border px-3 py-1 text-xs">{row.engine_no || row.chassis} · {row.promo_code} · {row.category}{row.category === "Overdue" ? ` (batas H+1 ${h1Deadline(row.bast_date).toISOString().slice(0, 10)})` : ""}</span>)}{reminders.length > 8 && <span className="text-xs self-center">+{reminders.length - 8} unit lainnya</span>}</div></> : <p className="text-sm mt-1">Tidak ada unit yang perlu diingatkan saat ini.</p>}</section>}
+          <div className="panel mt-5 p-4"><div className="flex flex-wrap items-end gap-3"><label className="text-xs font-semibold text-gray-600">Nama Dealer<select className="field mt-1 min-w-48" value={selectedDealer} onChange={(event) => setSelectedDealer(event.target.value)}><option value="all">Semua dealer</option>{dealerOptions.map(([code, name]) => <option key={code} value={code}>{name}</option>)}</select></label><label className="text-xs font-semibold text-gray-600">Bulan<select className="field mt-1 min-w-36" value={selectedMonth} onChange={(event) => setSelectedMonth(event.target.value)}><option value="all">Semua bulan</option>{["Januari", "Februari", "Maret", "April", "Mei", "Juni", "Juli", "Agustus", "September", "Oktober", "November", "Desember"].map((month, index) => <option key={month} value={String(index + 1).padStart(2, "0")}>{month}</option>)}</select></label><label className="text-xs font-semibold text-gray-600">Tahun<select className="field mt-1 min-w-28" value={selectedYear} onChange={(event) => setSelectedYear(event.target.value)}><option value="all">Semua tahun</option>{yearOptions.map((year) => <option key={year}>{year}</option>)}</select></label>{canImport && <button type="button" disabled={busy || alertReminders.length === 0} onClick={sendAutoAlert} className="btn red disabled:cursor-not-allowed disabled:opacity-50">{busy ? "Memproses..." : "Alert Claim Auto"}</button>}</div><p className="mt-3 text-xs text-gray-500">Filter berdasarkan tanggal BAST. Tombol Alert Claim Auto membuat pengingat dalam aplikasi untuk unit Belum Klaim, Rejected, dan Overdue pada hasil filter.</p></div>
+          <div className="grid grid-cols-2 xl:grid-cols-5 gap-3 mt-5">{[["Total unit penjualan", alertRows.length], ["Claim H+1", alertRows.filter((row) => row.category === "Claim H+1").length], ["Belum klaim", alertRows.filter((row) => row.category === "Belum Klaim").length], ["Rejected", alertRows.filter((row) => row.category === "Rejected").length], ["Melewati deadline", alertRows.filter((row) => row.category === "Overdue").length]].map(([label, value]) => <div className="panel p-4" key={label}><p className="text-xs text-gray-500">{label}</p><p className="text-3xl font-black mt-2">{value}</p></div>)}</div>
+          {profile?.role === "Dealer" && <section className={`panel p-5 mt-6 ${alertReminders.some((row) => row.category === "Overdue") ? "border-red-300 bg-red-50" : "border-amber-300 bg-amber-50"}`}><h2 className="font-bold">Pengingat klaim dealer</h2>{alertReminders.length ? <><p className="text-sm mt-1">Ada {alertReminders.length} unit Belum Klaim, Rejected, atau Overdue yang perlu ditindaklanjuti.</p><div className="mt-3 grid gap-2">{alertReminders.slice(0, 12).map((row) => <div key={`${row.chassis}-${row.promo_code}`} className="rounded-lg border bg-white p-3 text-sm"><b>{row.engine_no || row.chassis}</b> · {row.promo_code} · <span className="font-semibold">{row.category}</span>{row.category === "Overdue" && <span className="text-gray-500"> · batas H+1 {h1Deadline(row.bast_date).toISOString().slice(0, 10)}</span>}</div>)}</div></> : <p className="text-sm mt-1">Tidak ada unit yang perlu diingatkan saat ini.</p>}{publishedReminders.length > 0 && <p className="mt-3 text-xs text-gray-500">Terdapat {publishedReminders.length} alert yang telah diterbitkan Admin/Super Admin pada dashboard.</p>}</section>}
         </> : <div className="mt-5 grid gap-5">
           <section className="panel overflow-hidden"><div className="p-4"><h2 className="font-bold">Rekap Claim History per Dealer</h2></div><div className="overflow-x-auto"><table><thead><tr>{["Nama Dealer", "Total Penjualan", "Claim H+1", "Belum Claim", "Rejected", "Overdue", "Claim H+5"].map((heading) => <th key={heading}>{heading}</th>)}</tr></thead><tbody>{history.map((item) => <tr key={item.dealer_name}><td>{item.dealer_name}</td><td>{item.total_sales}</td><td>{item.claim_h1}</td><td>{item.no_claim}</td><td>{item.rejected}</td><td>{item.overdue}</td><td>{item.claim_h5}</td></tr>)}{history.length === 0 && <tr><td colSpan={7}>Belum ada riwayat penjualan.</td></tr>}</tbody></table></div></section>
           <section className="panel p-5"><h2 className="font-bold">Grafik distribusi klaim</h2><p className="text-xs text-gray-500 mt-1">Jumlah unit per kategori monitoring.</p><div className="mt-4 grid gap-3">{(["Claim H+1", "Belum Klaim", "Rejected", "Overdue", "Claim H+5"] as const).map((category) => { const value = count(category); const max = Math.max(1, ...(["Claim H+1", "Belum Klaim", "Rejected", "Overdue", "Claim H+5"] as const).map(count)); return <div key={category} className="grid grid-cols-[110px_1fr_36px] items-center gap-3 text-xs sm:grid-cols-[140px_1fr_40px]"><span>{category}</span><div className="h-3 overflow-hidden rounded-full bg-gray-100"><div className={`h-full rounded-full ${category === "Rejected" || category === "Overdue" ? "bg-red-700" : "bg-rose-400"}`} style={{ width: `${(value / max) * 100}%` }} /></div><b className="text-right">{value}</b></div>; })}</div></section>

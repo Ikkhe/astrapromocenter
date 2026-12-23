@@ -50,6 +50,16 @@ create table if not exists public.sales (
   unique(chassis, promo_code)
 );
 
+create table if not exists public.claim_reminders (
+  id uuid primary key default gen_random_uuid(),
+  sale_id uuid not null references public.sales(id) on delete cascade,
+  dealer_code text not null,
+  alert_type text not null check (alert_type in ('Belum Klaim','Rejected','Overdue')),
+  reminder_date date not null default current_date,
+  created_at timestamptz not null default now(),
+  unique (sale_id, alert_type, reminder_date)
+);
+
 -- Upgrade instalasi yang sudah memakai versi schema sebelumnya.
 alter table public.promos add column if not exists category text;
 alter table public.promos add column if not exists claim_guidelines jsonb not null default '{}'::jsonb;
@@ -89,6 +99,8 @@ for each row execute procedure public.handle_new_user();
 alter table public.profiles enable row level security;
 alter table public.promos enable row level security;
 alter table public.sales enable row level security;
+alter table public.claim_reminders enable row level security;
+grant select, insert, update, delete on public.claim_reminders to authenticated;
 
 -- Fungsi SECURITY DEFINER menghindari policy profiles memanggil dirinya sendiri (RLS recursion).
 create or replace function public.current_user_role()
@@ -120,6 +132,8 @@ drop policy if exists "admins manage promos" on public.promos;
 drop policy if exists "dealer reads own sales" on public.sales;
 drop policy if exists "admins manage sales" on public.sales;
 drop policy if exists "dealers submit own claims" on public.sales;
+drop policy if exists "admins manage claim reminders" on public.claim_reminders;
+drop policy if exists "dealers read own claim reminders" on public.claim_reminders;
 
 create policy "profile read self or admins" on public.profiles
 for select to authenticated
@@ -160,5 +174,14 @@ create policy "admins manage sales" on public.sales
 for all to authenticated
 using (public.current_user_role() in ('Admin','Super Admin'))
 with check (public.current_user_role() in ('Admin','Super Admin'));
+
+create policy "admins manage claim reminders" on public.claim_reminders
+for all to authenticated
+using (public.current_user_role() in ('Admin','Super Admin'))
+with check (public.current_user_role() in ('Admin','Super Admin'));
+
+create policy "dealers read own claim reminders" on public.claim_reminders
+for select to authenticated
+using (public.current_user_role() = 'Dealer' and public.current_user_dealer_code() = claim_reminders.dealer_code);
 
 -- Jangan menambahkan service_role key ke aplikasi browser.
